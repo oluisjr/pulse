@@ -531,6 +531,14 @@ class DefaultActionValidityTests(unittest.TestCase):
         ]
         return {name: keys_in(start, end) for (name, start), end in zip(bounds, ends)}
 
+    @staticmethod
+    def _leaf_actions(slots):
+        for slot in slots:
+            if isinstance(slot, dict) and slot.get("type") == "folder":
+                yield from DefaultActionValidityTests._leaf_actions(slot["children"])
+            else:
+                yield slot
+
     def test_platform_default_mappings_exist_on_every_platform(self):
         tables = self._actions_by_platform()
         self.assertTrue(tables.get("win32") and tables.get("darwin") and tables.get("linux"))
@@ -541,7 +549,7 @@ class DefaultActionValidityTests(unittest.TestCase):
                 gesture, valid,
                 f"default gesture {gesture!r} missing from {platform} ACTIONS",
             )
-            for slot in config._default_actions_ring_slots(platform):
+            for slot in self._leaf_actions(config._default_actions_ring_slots(platform)):
                 self.assertIn(
                     slot, valid,
                     f"default ring slot {slot!r} missing from {platform} ACTIONS",
@@ -553,7 +561,7 @@ class DefaultActionValidityTests(unittest.TestCase):
         from ui.actions_ring_overlay import RING_LABEL_MAP
 
         for platform in ("win32", "darwin", "linux"):
-            for slot in config._default_actions_ring_slots(platform):
+            for slot in self._leaf_actions(config._default_actions_ring_slots(platform)):
                 self.assertIn(
                     slot, RING_LABEL_MAP,
                     f"ring slot {slot!r} has no short label; the overlay would "
@@ -579,7 +587,7 @@ class DefaultActionValidityTests(unittest.TestCase):
         mappings = config.DEFAULT_CONFIG["profiles"]["default"]["mappings"]
         for key, value in mappings.items():
             if key == "actions_ring_slots":
-                candidates = value
+                candidates = self._leaf_actions(value)
             elif isinstance(value, str):
                 candidates = [value]
             else:

@@ -21,6 +21,7 @@ from ui.screenshot_common import (
     SCREENSHOT_FULL_FILE,
     SCREENSHOT_REGION_CLIP,
     SCREENSHOT_REGION_FILE,
+    SCREENSHOT_WINDOW_CLIP,
     copy_image_to_clipboard,
     save_image_to_file,
 )
@@ -166,6 +167,48 @@ def crop_logical_region(capture: VirtualCapture, logical_rect: IntRect) -> Image
     return result
 
 
+def foreground_window_rect() -> IntRect:
+    """Visible bounds of the foreground window, in physical screen pixels."""
+    if sys.platform != "win32":
+        raise RuntimeError("Window capture is only available on Windows")
+    import ctypes.wintypes as wintypes
+
+    user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        raise RuntimeError("No active window was found")
+    rect = wintypes.RECT()
+    got_bounds = False
+    try:
+        dwm = ctypes.windll.dwmapi
+        dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD,
+                                               ctypes.c_void_p, wintypes.DWORD]
+        dwm.DwmGetWindowAttribute.restype = ctypes.c_long
+        # DWM bounds exclude invisible resize borders and are not DPI virtualized.
+        got_bounds = dwm.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect)) == 0
+    except (AttributeError, OSError):
+        pass
+    if not got_bounds:
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            raise RuntimeError("Could not read the active window bounds")
+    result = IntRect(rect.left, rect.top, rect.right, rect.bottom)
+    if result.is_empty:
+        raise RuntimeError("The active window has no visible area")
+    return result
+
+
+def crop_physical_window(capture: VirtualCapture, rect: IntRect) -> Image.Image:
+    """Crop to the visible portion, including negative monitor coordinates."""
+    visible = rect.intersected(capture.physical_rect)
+    if visible is None:
+        raise ValueError("The active window is outside the desktop")
+    local = visible.translated(-capture.physical_rect.left, -capture.physical_rect.top)
+    return capture.image.crop((local.left, local.top, local.right, local.bottom))
+
+
 class WindowsScreenshotController(QObject):
     _requestAction = Signal(str)
 
@@ -188,18 +231,25 @@ class WindowsScreenshotController(QObject):
 
     @Slot(str)
     def _handle_request(self, action_id: str) -> None:
-        if action_id not in SCREENSHOT_ACTIONS:
+        if action_id not in SCREENSHOT_ACTIONS and action_id != SCREENSHOT_WINDOW_CLIP:
             return
         if self._overlay is not None:
             self._emit_status("Finish the current screenshot selection first")
             return
         try:
+            window_rect = foreground_window_rect() if action_id == SCREENSHOT_WINDOW_CLIP else None
             capture = capture_virtual_desktop()
         except Exception as exc:
             self._emit_status(f"Screenshot failed: {exc}")
             print(f"[Screenshot] capture failed: {exc}")
             return
 
+        if window_rect is not None:
+            try:
+                self._deliver_image(crop_physical_window(capture, window_rect), action_id)
+            except Exception as exc:
+                self._emit_status(f"Screenshot failed: {exc}")
+            return
         if action_id in (SCREENSHOT_FULL_CLIP, SCREENSHOT_FULL_FILE):
             self._deliver_image(capture.image, action_id)
             return
@@ -242,7 +292,7 @@ class WindowsScreenshotController(QObject):
 
     def _deliver_image(self, image: Image.Image, action_id: str) -> None:
         try:
-            if action_id in (SCREENSHOT_REGION_CLIP, SCREENSHOT_FULL_CLIP):
+            if action_id in (SCREENSHOT_REGION_CLIP, SCREENSHOT_FULL_CLIP, SCREENSHOT_WINDOW_CLIP):
                 copy_image_to_clipboard(image)
                 self._emit_status("Screenshot copied to clipboard")
             else:

@@ -6,9 +6,11 @@ import "Theme.js" as Theme
 
 Item {
     id: actionsRingConfig
+    objectName: "pulseRingSettings"
     readonly property var theme: Theme.palette(uiState.darkMode)
     property var s: lm.strings
     property int pendingCustomSlot: -1
+    property int pendingCustomChild: -1
 
     Component {
         id: ringActionComboDelegate
@@ -30,8 +32,8 @@ Item {
         }
     }
 
-    function actionIndexForId(actionId) {
-        var actions = backend.allActions
+    function actionIndexForId(actionId, topLevel) {
+        var actions = topLevel ? backend.ringTopActions : backend.ringLeafActions
         for (var i = 0; i < actions.length; i++)
             if (actions[i].id === actionId) return i
         return 0
@@ -46,6 +48,26 @@ Item {
             slots.push("none")
         slots[slotIndex] = newActionId
         backend.setActionsRingSlots(slots)
+    }
+
+    function isFolder(slot) {
+        return slot && typeof slot === "object" && slot.type === "folder"
+    }
+
+    function rebuildChild(slotIndex, childIndex, actionId) {
+        var slots = backend.actionsRingSlots
+        var folder = slots[slotIndex]
+        if (!isFolder(folder)) return
+        var children = []
+        for (var i = 0; i < 4; i++) children.push(folder.children[i] || "none")
+        children[childIndex] = actionId
+        rebuildSlots(slotIndex, {type: "folder", label: folder.label, children: children})
+    }
+
+    function renameFolder(slotIndex, label) {
+        var folder = backend.actionsRingSlots[slotIndex]
+        if (!isFolder(folder)) return
+        rebuildSlots(slotIndex, {type: "folder", label: label, children: folder.children})
     }
 
     ScrollView {
@@ -364,49 +386,104 @@ Item {
                     Repeater {
                         model: 4
 
-                        delegate: RowLayout {
+                        delegate: Column {
+                            id: outerSlot
+                            objectName: "pulseRingOuterSlot"
+                            required property int index
                             width: slotsContent.width
-                            spacing: 12
-
-                            Text {
-                                text: (s["ring.slot_prefix"] || "Slot ") + (index + 1)
-                                Layout.preferredWidth: 60
-                                font {
-                                    family: uiState.fontFamily
-                                    pixelSize: 12
-                                    bold: true
-                                }
-                                color: actionsRingConfig.theme.textPrimary
+                            spacing: 8
+                            readonly property var slotValue: {
+                                var slots = backend.actionsRingSlots
+                                return slots && index < slots.length ? slots[index] : "none"
                             }
 
-                            ComboBox {
-                                Layout.fillWidth: true
-                                model: backend.allActions
-                                textRole: "label"
-                                delegate: ringActionComboDelegate
-                                Material.accent: actionsRingConfig.theme.accent
-                                font { family: uiState.fontFamily; pixelSize: 11 }
-                                currentIndex: {
-                                    var slots = backend.actionsRingSlots
-                                    var aid = (slots && index < slots.length)
-                                              ? slots[index] : "none"
-                                    return actionsRingConfig.actionIndexForId(aid)
+                            RowLayout {
+                                width: parent.width
+                                spacing: 12
+                                Text {
+                                    text: (s["ring.slot_prefix"] || "Slot ") + (outerSlot.index + 1)
+                                    Layout.preferredWidth: 60
+                                    font { family: uiState.fontFamily; pixelSize: 12; bold: true }
+                                    color: actionsRingConfig.theme.textPrimary
                                 }
-                                displayText: {
-                                    var slots = backend.actionsRingSlots
-                                    var aid = (slots && index < slots.length)
-                                              ? slots[index] : "none"
-                                    return (lm.strings,
-                                            lm.trAction(backend.actionLabelFor(aid)))
-                                }
-                                onActivated: function(idx) {
-                                    var aid = backend.allActions[idx].id
-                                    if (aid === "__custom__") {
-                                        actionsRingConfig.pendingCustomSlot = index
-                                        ringKeyCaptureDialog.open("", "")
-                                        return
+                                ComboBox {
+                                    Layout.fillWidth: true
+                                    model: backend.ringTopActions
+                                    textRole: "label"
+                                    delegate: ringActionComboDelegate
+                                    Material.accent: actionsRingConfig.theme.accent
+                                    font { family: uiState.fontFamily; pixelSize: 11 }
+                                    currentIndex: actionsRingConfig.actionIndexForId(
+                                        actionsRingConfig.isFolder(outerSlot.slotValue) ? "__folder__" : outerSlot.slotValue, true)
+                                    displayText: actionsRingConfig.isFolder(outerSlot.slotValue)
+                                                 ? "Pasta: " + outerSlot.slotValue.label
+                                                 : (lm.strings, lm.trAction(backend.actionLabelFor(outerSlot.slotValue)))
+                                    onActivated: function(idx) {
+                                        var aid = backend.ringTopActions[idx].id
+                                        if (aid === "__custom__") {
+                                            actionsRingConfig.pendingCustomSlot = outerSlot.index
+                                            actionsRingConfig.pendingCustomChild = -1
+                                            ringKeyCaptureDialog.open("", "")
+                                        } else if (aid === "__folder__") {
+                                            if (!actionsRingConfig.isFolder(outerSlot.slotValue))
+                                                actionsRingConfig.rebuildSlots(outerSlot.index,
+                                                    {type: "folder", label: "Nova pasta", children: ["none", "none", "none", "none"]})
+                                        } else {
+                                            actionsRingConfig.rebuildSlots(outerSlot.index, aid)
+                                        }
                                     }
-                                    actionsRingConfig.rebuildSlots(index, aid)
+                                }
+                            }
+
+                            Rectangle {
+                                objectName: "pulseRingFolderEditor"
+                                width: parent.width
+                                visible: actionsRingConfig.isFolder(outerSlot.slotValue)
+                                height: visible ? folderEditor.implicitHeight + 24 : 0
+                                radius: 14
+                                color: actionsRingConfig.theme.bgSubtle
+                                border.color: actionsRingConfig.theme.border
+                                Column {
+                                    id: folderEditor
+                                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                                    spacing: 6
+                                    TextField {
+                                        width: parent.width
+                                        placeholderText: "Nome da pasta"
+                                        text: actionsRingConfig.isFolder(outerSlot.slotValue) ? outerSlot.slotValue.label : ""
+                                        maximumLength: 40
+                                        onEditingFinished: actionsRingConfig.renameFolder(outerSlot.index, text)
+                                    }
+                                    Repeater {
+                                        model: 4
+                                        delegate: RowLayout {
+                                            id: childRow
+                                            required property int index
+                                            width: folderEditor.width
+                                            Text { text: "↳ " + (childRow.index + 1); color: actionsRingConfig.theme.textSecondary; Layout.preferredWidth: 45 }
+                                            ComboBox {
+                                                Layout.fillWidth: true
+                                                model: backend.ringLeafActions
+                                                textRole: "label"
+                                                delegate: ringActionComboDelegate
+                                                font { family: uiState.fontFamily; pixelSize: 11 }
+                                                readonly property string actionId: actionsRingConfig.isFolder(outerSlot.slotValue)
+                                                    ? (outerSlot.slotValue.children[childRow.index] || "none") : "none"
+                                                currentIndex: actionsRingConfig.actionIndexForId(actionId, false)
+                                                displayText: (lm.strings, lm.trAction(backend.actionLabelFor(actionId)))
+                                                onActivated: function(idx) {
+                                                    var aid = backend.ringLeafActions[idx].id
+                                                    if (aid === "__custom__") {
+                                                        actionsRingConfig.pendingCustomSlot = outerSlot.index
+                                                        actionsRingConfig.pendingCustomChild = childRow.index
+                                                        ringKeyCaptureDialog.open("", "")
+                                                    } else {
+                                                        actionsRingConfig.rebuildChild(outerSlot.index, childRow.index, aid)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -423,12 +500,15 @@ Item {
         id: ringKeyCaptureDialog
         onCaptured: function(comboString) {
             if (actionsRingConfig.pendingCustomSlot >= 0) {
-                actionsRingConfig.rebuildSlots(
-                    actionsRingConfig.pendingCustomSlot,
-                    "custom:" + comboString)
+                if (actionsRingConfig.pendingCustomChild >= 0)
+                    actionsRingConfig.rebuildChild(actionsRingConfig.pendingCustomSlot,
+                        actionsRingConfig.pendingCustomChild, "custom:" + comboString)
+                else
+                    actionsRingConfig.rebuildSlots(actionsRingConfig.pendingCustomSlot, "custom:" + comboString)
                 actionsRingConfig.pendingCustomSlot = -1
+                actionsRingConfig.pendingCustomChild = -1
             }
         }
-        onCancelled: actionsRingConfig.pendingCustomSlot = -1
+        onCancelled: { actionsRingConfig.pendingCustomSlot = -1; actionsRingConfig.pendingCustomChild = -1 }
     }
 }

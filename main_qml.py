@@ -1098,10 +1098,11 @@ def _schedule_tray_minimized_notice(tray, locale_mgr) -> None:
 
 
 def _run_packaged_self_test(report_path):
-    """Check the packaged WebEngine QML plugin without touching mouse settings."""
+    """Check packaged UI components without changing mouse settings."""
     import json
 
-    report = {"webengine_import": _WEB_ENGINE_AVAILABLE, "webengine_qml": False}
+    report = {"webengine_import": _WEB_ENGINE_AVAILABLE, "webengine_qml": False,
+              "ring_overlay": False}
     app = None
     try:
         if _WEB_ENGINE_AVAILABLE:
@@ -1118,11 +1119,17 @@ def _run_packaged_self_test(report_path):
             if view is not None:
                 view.deleteLater()
             app.processEvents()
+            from ui.actions_ring_overlay import ActionsRingOverlay
+            ring = ActionsRingOverlay()
+            ring.show_ring(250, 250, [{"id": "copy", "label": "Copiar"}], interactive=True)
+            app.processEvents()
+            report["ring_overlay"] = ring.isVisible()
+            ring.hide()
     except Exception as exc:
         report["errors"] = [str(exc)]
     with open(report_path, "w", encoding="utf-8") as output:
         json.dump(report, output, ensure_ascii=False)
-    return 0 if report["webengine_import"] and report["webengine_qml"] else 1
+    return 0 if report["webengine_import"] and report["webengine_qml"] and report["ring_overlay"] else 1
 
 
 def main():

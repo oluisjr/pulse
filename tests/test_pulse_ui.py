@@ -53,6 +53,25 @@ def test_profile_panel_and_quick_controls_open():
         QTest.qWait(250)
         assert panel.property('width') == 64
         assert window.findChild(QObject, 'pulseOpen3D').property('visible')
+        window.openPage(3)
+        QTest.qWait(250)
+        settings = window.findChild(QObject, 'pulseRingSettings')
+        assert settings is not None, 'Ring settings failed to load'
+        def visual_children(item):
+            yield item
+            if hasattr(item, 'childItems'):
+                for child in item.childItems():
+                    yield from visual_children(child)
+        folders = [item for item in visual_children(settings)
+                   if item.objectName() == 'pulseRingFolderEditor']
+        assert any(folder.property('visible') for folder in folders), 'Screenshot folder editor not visible'
+        with patch('ui.backend.save_config'):
+            settings.rebuildSlots(0, {'type':'folder', 'label':'Trabalho',
+                                      'children':['copy','none','none','none']})
+            settings.rebuildChild(0, 1, 'paste')
+            settings.renameFolder(0, 'Atalhos')
+        assert backend.actionsRingSlots[0]['label'] == 'Atalhos'
+        assert backend.actionsRingSlots[0]['children'][:2] == ['copy', 'paste']
         # The quick panel must open even when the main window is in the tray.
         window.hide()
         window.openQuickControls()

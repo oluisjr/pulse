@@ -2,8 +2,38 @@
 
 import math
 import threading
+from copy import deepcopy
 
 DEAD_ZONE_RADIUS = 30
+
+
+def folder_children(slot):
+    """Return the children of a valid folder, or None for a normal action."""
+    if not isinstance(slot, dict) or slot.get("type") != "folder":
+        return None
+    children = slot.get("children")
+    if not isinstance(children, list) or not children:
+        return None
+    return children[:4]
+
+
+def normalize_ring_slots(slots, depth=0):
+    """Validate editable ring data without altering the caller's structures."""
+    if not isinstance(slots, (list, tuple)):
+        slots = []
+    result = []
+    for slot in list(slots)[:4]:
+        if isinstance(slot, str):
+            result.append(slot[:256] or "none")
+        elif isinstance(slot, dict) and slot.get("type") == "folder" and depth < 4:
+            label = str(slot.get("label") or "Pasta").strip()[:40] or "Pasta"
+            result.append({"type": "folder", "label": label,
+                           "children": normalize_ring_slots(slot.get("children"), depth + 1)})
+        else:
+            result.append("none")
+    while len(result) < 4:
+        result.append("none")
+    return result
 
 
 class ActionsRingController:
@@ -27,7 +57,9 @@ class ActionsRingController:
                  show_ring_cb, hide_ring_cb,
                  get_cursor_pos_cb=None,
                  move_cb=None):
-        self._slots = list(slots)
+        self._root_slots = deepcopy(list(slots))
+        self._slots = list(self._root_slots)
+        self._stack = []
         self._hold_ms = hold_ms
         self._execute_cb = execute_cb
         self._play_haptic_cb = play_haptic_cb
@@ -54,6 +86,27 @@ class ActionsRingController:
     def current_sector(self) -> int:
         return self._current_sector
 
+    @property
+    def depth(self) -> int:
+        return len(self._stack)
+
+    def _reset_navigation(self):
+        """Reset the navigation stack while holding the controller lock."""
+        self._slots = list(self._root_slots)
+        self._stack.clear()
+
+    def _enter_folder(self, sector):
+        """Enter a folder while holding the controller lock."""
+        if not 0 <= sector < len(self._slots):
+            return False
+        children = folder_children(self._slots[sector])
+        if children is None or len(self._stack) >= 4:
+            return False
+        self._stack.append(self._slots)
+        self._slots = list(children)
+        self._current_sector = -1
+        return True
+
     def on_button_down(self):
         """Called on button press for buttons with down/up events.
 
@@ -64,6 +117,7 @@ class ActionsRingController:
         timer_to_start = None
         with self._lock:
             if self._state == self.IDLE:
+                self._reset_navigation()
                 self._state = self.WAITING
                 timer = threading.Timer(
                     self._hold_ms / 1000.0, self._on_hold_triggered)
@@ -74,6 +128,7 @@ class ActionsRingController:
                 self._state = self.IDLE
                 self._anchor_pos = None
                 self._current_sector = -1
+                self._reset_navigation()
                 do_hide = True
             else:
                 return
@@ -100,12 +155,17 @@ class ActionsRingController:
             elif self._state == self.SHOWING_HELD:
                 sector = (sector_override if sector_override is not None
                           else self._current_sector)
-                self._state = self.IDLE
-                self._anchor_pos = None
-                self._current_sector = -1
-                do_hide = True
-                if 0 <= sector < len(self._slots):
-                    action_to_execute = self._slots[sector]
+                if self._enter_folder(sector):
+                    self._state = self.SHOWING_TOGGLE
+                    do_show_toggle = True
+                else:
+                    if 0 <= sector < len(self._slots) and isinstance(self._slots[sector], str):
+                        action_to_execute = self._slots[sector]
+                    self._state = self.IDLE
+                    self._anchor_pos = None
+                    self._current_sector = -1
+                    self._reset_navigation()
+                    do_hide = True
             elif self._state == self.SHOWING_TOGGLE:
                 return
             else:
@@ -130,12 +190,14 @@ class ActionsRingController:
         do_hide = False
         with self._lock:
             if self._state == self.IDLE:
+                self._reset_navigation()
                 self._state = self.SHOWING_TOGGLE
                 do_show = True
             elif self._state == self.SHOWING_TOGGLE:
                 self._state = self.IDLE
                 self._anchor_pos = None
                 self._current_sector = -1
+                self._reset_navigation()
                 do_hide = True
         if do_show:
             if self._get_cursor_pos_cb:
@@ -149,15 +211,23 @@ class ActionsRingController:
         """Called from the overlay when user clicks a sector in toggle mode."""
         action_to_execute = None
         do_hide = False
+        submenu = None
         with self._lock:
             if self._state != self.SHOWING_TOGGLE:
                 return
-            self._state = self.IDLE
-            self._anchor_pos = None
-            self._current_sector = -1
-            do_hide = True
-            if 0 <= sector < len(self._slots):
-                action_to_execute = self._slots[sector]
+            if self._enter_folder(sector):
+                submenu = list(self._slots)
+            else:
+                if 0 <= sector < len(self._slots) and isinstance(self._slots[sector], str):
+                    action_to_execute = self._slots[sector]
+                self._state = self.IDLE
+                self._anchor_pos = None
+                self._current_sector = -1
+                self._reset_navigation()
+                do_hide = True
+        if submenu is not None:
+            self._play_haptic_cb(0)
+            self._show_ring_cb(submenu, True)
         if do_hide:
             self._hide_ring_cb()
             if action_to_execute is not None:
@@ -168,14 +238,30 @@ class ActionsRingController:
         """Called from the overlay when user clicks center X or outside in toggle mode."""
         do_hide = False
         with self._lock:
-            if self._state != self.SHOWING_TOGGLE:
+            if self._state not in (self.SHOWING_TOGGLE, self.SHOWING_HELD):
                 return
             self._state = self.IDLE
             self._anchor_pos = None
             self._current_sector = -1
+            self._reset_navigation()
             do_hide = True
         if do_hide:
             self._hide_ring_cb()
+
+    def on_toggle_back(self):
+        """Return to the parent menu, or close at the top level."""
+        parent = None
+        with self._lock:
+            if self._state != self.SHOWING_TOGGLE:
+                return
+            if self._stack:
+                self._slots = self._stack.pop()
+                self._current_sector = -1
+                parent = list(self._slots)
+        if parent is not None:
+            self._show_ring_cb(parent, True)
+        else:
+            self.on_toggle_dismiss()
 
     def on_move(self, dx, dy):
         """Forward rawXY deltas to the UI when the ring is showing in held mode."""
@@ -226,6 +312,7 @@ class ActionsRingController:
             self._state = self.IDLE
             self._anchor_pos = None
             self._current_sector = -1
+            self._reset_navigation()
         if hide:
             self._hide_ring_cb()
 

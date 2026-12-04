@@ -1,9 +1,11 @@
-## Pulse 0.3 beta para Windows 11
+## Pulse 0.4 beta para Windows 11
 
-Baixe **Pulse-Setup-0.3.0-beta.exe** para instalar o Pulse no usuário atual, sem solicitar administrador. O instalador cria um atalho no menu Iniciar; a instalação padrão fica em `%LOCALAPPDATA%\Programs\Pulse`.
+Baixe **Pulse-Setup-0.4.0-beta.exe** para instalar no usuário atual, sem solicitar administrador. Se uma versão anterior estiver aberta, encerre-a pelo ícone na bandeja antes de instalar.
 
-Esta versão traz o ícone completo, navegação inferior, painel de perfis recolhível, catálogo de aplicativos carregado em segundo plano, ações rápidas com centro transparente e uma janela compacta para DPI e SmartShift, disponível pela barra inferior e pelo menu da bandeja. A opção 3D agora informa quando seus componentes estão indisponíveis e permite voltar ao modelo quando o visualizador está instalado.
+O menu radial ganhou botões arredondados com efeito de vidro, animação de entrada e pastas configuráveis. É possível escolher ações diferentes para cada perfil. Um clique fora do menu fecha o painel e segue para o aplicativo por trás. O botão central fecha o menu ou retorna à pasta anterior.
 
-O instalador foi montado no Windows e inclui os componentes Qt WebEngine. A instalação e a inicialização do componente 3D são verificadas automaticamente; o modelo online, a rede corporativa e o mouse físico ainda precisam ser testados no notebook de destino. Se o 3D não carregar, use **Usar 2D**.
+A pasta de captura inclui região, janela ativa e tela inteira. As ações de captura aguardam o menu desaparecer. A janela ativa captura a parte visível da janela em primeiro plano e copia a imagem para a área de transferência.
+
+O instalador é compilado no Windows e testado automaticamente; os comportamentos com o mouse físico, outros aplicativos e a política corporativa ainda precisam ser verificados no notebook. O 3D online continua experimental e depende do Sketchfab; se não carregar, use 2D ou abra o modelo no navegador.
 
 O modelo 3D de Krystian é carregado pelo Sketchfab e não é distribuído com o Pulse. O Windows ou a política da empresa podem bloquear aplicativos não assinados ou conexões externas.

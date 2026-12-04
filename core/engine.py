@@ -126,6 +126,7 @@ class Engine:
         self._ring_hide_cb = None         # UI callback for hiding ring overlay
         self._ring_sector_cb = None       # UI callback to get current overlay sector
         self._ring_move_cb = None         # UI callback for rawXY deltas → overlay
+        self._ring_action_cb = None       # defer action until overlay has vanished
         self._lock = threading.Lock()
         self.hook.set_debug_callback(self._emit_debug)
         self.hook.set_gesture_callback(self._emit_gesture_event)
@@ -987,6 +988,9 @@ class Engine:
         """Register ``cb(dx, dy)`` invoked for rawXY deltas during held ring."""
         self._ring_move_cb = cb
 
+    def set_ring_action_callback(self, cb):
+        self._ring_action_cb = cb
+
     def _on_ring_move(self, dx, dy):
         """Called by the ring controller to forward rawXY deltas to the UI."""
         if self._ring_move_cb:
@@ -1040,6 +1044,14 @@ class Engine:
         if self._ring:
             self._ring.on_toggle_dismiss()
 
+    def ring_toggle_back(self):
+        if self._ring:
+            self._ring.on_toggle_back()
+
+    @property
+    def ring_depth(self):
+        return self._ring.depth if self._ring else 0
+
     def ring_hover(self, sector):
         """Called from the UI when the hovered ring slot changes.
 
@@ -1073,6 +1085,15 @@ class Engine:
         if not self._enabled or action_id == "none":
             return
         self._emit_debug(f"Ring action -> {action_id} ({self._action_label(action_id)})")
+        callback = getattr(self, "_ring_action_cb", None)
+        if callback:
+            callback(action_id)
+            return
+        self.run_ring_action(action_id)
+
+    def run_ring_action(self, action_id):
+        if not self._enabled or action_id == "none":
+            return
         self._dispatch_action(action_id, "actions_ring")
 
     def set_profile_change_callback(self, cb):

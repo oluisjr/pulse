@@ -97,6 +97,11 @@ class BaseMouseHook:
         )
         self._connected_device = None
         self._dispatch_queue = None
+        self._global_click_callback = None
+
+    def set_global_click_callback(self, callback):
+        """Observe ordinary clicks without consuming or remapping them."""
+        self._global_click_callback = callback
 
     def _init_dispatch_queue(self, maxsize=0):
         """Initialize dispatch queue storage for subclasses with event threads."""

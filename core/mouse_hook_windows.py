@@ -30,6 +30,8 @@ from core.mouse_hook_types import MouseEvent, hscroll_event_type
 
 WH_MOUSE_LL = 14
 WM_MOUSEMOVE = 0x0200
+WM_LBUTTONDOWN = 0x0201
+WM_RBUTTONDOWN = 0x0204
 WM_XBUTTONDOWN = 0x020B
 WM_XBUTTONUP = 0x020C
 WM_MBUTTONDOWN = 0x0207
@@ -338,6 +340,16 @@ class MouseHook(BaseMouseHook):
 
             if flags & INJECTED_FLAG:
                 return CallNextHookEx(self._hook, nCode, wParam, lParam)
+
+            # Notify the radial overlay before the remapping guard. The callback
+            # only queues a UI signal; ordinary clicks always continue to Windows.
+            if wParam in (WM_LBUTTONDOWN, WM_RBUTTONDOWN):
+                callback = getattr(self, "_global_click_callback", None)
+                if callback is not None:
+                    try:
+                        callback()
+                    except Exception:
+                        pass
 
             # KVM / cold-start guard: when no Logitech is currently bound to
             # this host, the WH_MOUSE_LL hook must be a complete pass-through.

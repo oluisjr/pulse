@@ -266,8 +266,10 @@ class Backend(QObject):
     _updateCheckFinishedRequest = Signal(bool, bool, object)
     _updateInstallStateRequest = Signal(str, str, bool)
     _updateInstallProgressRequest = Signal(int)
-    _showRingRequest = Signal(list, bool)
+    _showRingRequest = Signal(list, bool, bool)
     _hideRingRequest = Signal()
+    _ringActionRequest = Signal(str)
+    _ringGlobalClickRequest = Signal()
     _superKeyHeldRequest = Signal(bool)
     _knownAppsReady = Signal(object, str)
 
@@ -369,6 +371,10 @@ class Backend(QObject):
             self._handleShowRing, Qt.QueuedConnection)
         self._hideRingRequest.connect(
             self._handleHideRing, Qt.QueuedConnection)
+        self._ringActionRequest.connect(
+            self._handleRingAction, Qt.QueuedConnection)
+        self._ringGlobalClickRequest.connect(
+            self._handleRingGlobalClick, Qt.QueuedConnection)
         self._superKeyHeldRequest.connect(
             self._handleSuperKeyHeld, Qt.QueuedConnection)
         self._knownAppsReady.connect(self._handleKnownAppsReady, Qt.QueuedConnection)
@@ -381,6 +387,7 @@ class Backend(QObject):
 
         self._ring_overlay = None  # created lazily on first show
         self._ring_visible = False  # thread-safe flag (avoids Qt isVisible() off main thread)
+        self._pending_ring_actions = []
         self._ring_edit_profile = ""  # profile targeted by the ring editor (per-app mode)
 
         # List-property cache invalidation. Each notify signal maps to the
@@ -413,6 +420,11 @@ class Backend(QObject):
                 engine.set_ring_show_callback(self._onEngineShowRing)
                 engine.set_ring_hide_callback(self._onEngineHideRing)
                 engine.set_ring_sector_callback(self._getRingCurrentSector)
+            if hasattr(engine, "set_ring_action_callback"):
+                engine.set_ring_action_callback(self._onEngineRingAction)
+            hook = getattr(engine, "hook", None)
+            if hook is not None and hasattr(hook, "set_global_click_callback"):
+                hook.set_global_click_callback(self._onGlobalMouseDown)
             if hasattr(engine, "set_ring_move_callback"):
                 engine.set_ring_move_callback(self._onEngineRingMove)
             self._mouse_connected = bool(getattr(engine, "device_connected", False))
@@ -577,6 +589,15 @@ class Backend(QObject):
                         "category": "Custom"})
         return result
 
+    @Property(list, notify=deviceLayoutChanged)
+    def ringLeafActions(self):
+        return [action for action in self.allActions if action["id"] != "activate_actions_ring"]
+
+    @Property(list, notify=deviceLayoutChanged)
+    def ringTopActions(self):
+        return [{"id": "__folder__", "label": "Pasta de ações", "category": "Other"},
+                *self.ringLeafActions]
+
     @Property(list, constant=True)
     def validKeyNames(self):
         """List of valid key names for custom shortcuts."""
@@ -708,10 +729,13 @@ class Backend(QObject):
     def actionsRingSlots(self):
         if self.actionsRingUseGlobal:
             return list(self._cfg.get("settings", {}).get("actions_ring_slots", []))
-        return list(self._ring_slots_target_mappings().get("actions_ring_slots", []))
+        slots = self._ring_slots_target_mappings().get("actions_ring_slots")
+        return list(slots or self._cfg.get("settings", {}).get("actions_ring_slots", []))
 
     @Slot(list)
     def setActionsRingSlots(self, slots):
+        from core.actions_ring import normalize_ring_slots
+        slots = normalize_ring_slots(slots)
         if self.actionsRingUseGlobal:
             self._cfg.setdefault("settings", {})["actions_ring_slots"] = list(slots)
         else:
@@ -2303,13 +2327,36 @@ class Backend(QObject):
         """Called from hook/timer thread — posts to Qt main thread."""
         from core.key_simulator import ACTIONS
         from ui.actions_ring_overlay import _resolve_ring_label
-        labels = [_resolve_ring_label(s, ACTIONS.get(s, {}).get("label", s))
-                  for s in slots]
-        self._showRingRequest.emit(labels, bool(interactive))
+        from core.actions_ring import folder_children
+        lang = self._cfg.get("settings", {}).get("language", "pt_BR")
+        items = []
+        for slot in slots:
+            children = folder_children(slot)
+            if children is not None:
+                label = str(slot.get("label") or "Pasta")[:40]
+                icon = "screenshot_folder" if any(
+                    isinstance(child, str) and child.startswith("screenshot_")
+                    for child in children) else "folder"
+                items.append({"label": label, "id": icon, "folder": True})
+            elif isinstance(slot, str):
+                label = _resolve_ring_label(slot, ACTIONS.get(slot, {}).get("label", slot), lang)
+                items.append({"label": label, "id": slot, "folder": False})
+            else:
+                items.append({"label": "—", "id": "none", "folder": False})
+        depth = bool(getattr(self._engine, "ring_depth", 0)) if self._engine else False
+        self._showRingRequest.emit(items, bool(interactive), depth)
 
     def _onEngineHideRing(self):
         """Called from hook/timer thread — posts to Qt main thread."""
         self._hideRingRequest.emit()
+
+    def _onEngineRingAction(self, action_id):
+        self._ringActionRequest.emit(action_id)
+
+    def _onGlobalMouseDown(self):
+        # Runs on the Windows hook thread; never blocks or consumes the click.
+        if self._ring_visible:
+            self._ringGlobalClickRequest.emit()
 
     def _onEngineRingMove(self, dx, dy):
         """Called from HID thread — forward rawXY deltas to overlay."""
@@ -2324,8 +2371,8 @@ class Backend(QObject):
             return overlay._highlighted_sector
         return -1
 
-    @Slot(list, bool)
-    def _handleShowRing(self, labels, interactive):
+    @Slot(list, bool, bool)
+    def _handleShowRing(self, items, interactive, has_parent):
         """Runs on Qt main thread — create/show overlay."""
         from PySide6.QtGui import QCursor
         from ui.actions_ring_overlay import ActionsRingOverlay
@@ -2333,9 +2380,15 @@ class Backend(QObject):
             self._ring_overlay = ActionsRingOverlay()
             self._ring_overlay.action_selected.connect(self._onRingActionSelected)
             self._ring_overlay.cancelled.connect(self._onRingCancelled)
+            self._ring_overlay.back_requested.connect(self._onRingBack)
             self._ring_overlay.sector_changed.connect(self._onRingSectorChanged)
-        pos = QCursor.pos()
-        self._ring_overlay.show_ring(pos.x(), pos.y(), labels, interactive=interactive)
+            self._ring_overlay.fully_hidden.connect(self._flushRingActions)
+        if self._ring_visible and self._ring_overlay.isVisible():
+            pos = self._ring_overlay.global_center()
+        else:
+            pos = QCursor.pos()
+        self._ring_overlay.show_ring(pos.x(), pos.y(), items, interactive=interactive,
+                                     has_parent=has_parent)
         self._ring_visible = True
 
     @Slot()
@@ -2344,6 +2397,31 @@ class Backend(QObject):
         self._ring_visible = False
         if self._ring_overlay:
             self._ring_overlay.hide_ring()
+
+    @Slot(str)
+    def _handleRingAction(self, action_id):
+        self._pending_ring_actions.append(action_id)
+        if not self._ring_overlay or not self._ring_overlay.isVisible():
+            self._flushRingActions()
+
+    @Slot()
+    def _flushRingActions(self):
+        actions, self._pending_ring_actions = self._pending_ring_actions, []
+        for action in actions:
+            if self._engine:
+                if action.startswith("screenshot_"):
+                    # Allow the Windows compositor to present the cleared
+                    # desktop before taking the screenshot.
+                    QTimer.singleShot(80, lambda a=action: self._engine.run_ring_action(a) if self._engine else None)
+                else:
+                    self._engine.run_ring_action(action)
+
+    @Slot()
+    def _handleRingGlobalClick(self):
+        from PySide6.QtGui import QCursor
+        overlay = self._ring_overlay
+        if self._ring_visible and overlay and not overlay.contains_global(QCursor.pos()):
+            self._onRingCancelled()
 
     @Slot(int)
     def _onRingActionSelected(self, sector):
@@ -2356,6 +2434,11 @@ class Backend(QObject):
         """Overlay click on center X or outside ring in toggle mode."""
         if self._engine:
             self._engine.ring_toggle_dismiss()
+
+    @Slot()
+    def _onRingBack(self):
+        if self._engine:
+            self._engine.ring_toggle_back()
 
     @Slot(int)
     def _onRingSectorChanged(self, sector):

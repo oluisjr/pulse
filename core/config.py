@@ -221,11 +221,26 @@ def _default_actions_ring_slots(platform=None):
     platform = platform or sys.platform
     if platform == "darwin":
         return ["mission_control", "play_pause", "show_desktop", "launchpad"]
-    return ["task_view", "play_pause", "win_d", "screenshot_region_clip"]
+    return ["task_view", "play_pause", "win_d", screenshot_ring_folder(platform)]
+
+
+def screenshot_ring_folder(platform=None):
+    """A ready-to-use folder; its four actions remain editable in the UI."""
+    platform = platform or sys.platform
+    children = ["screenshot_region_clip", "screenshot_full_clip",
+                "screenshot_region_file", "screenshot_full_file"]
+    if platform == "win32":
+        children = ["screenshot_region_clip", "screenshot_window_clip",
+                    "screenshot_full_clip", "screenshot_region_file"]
+    return {
+        "type": "folder",
+        "label": "Captura de tela",
+        "children": children,
+    }
 
 
 DEFAULT_CONFIG = {
-    "version": 11,
+    "version": 12,
     "active_profile": "default",
     "profiles": {
         "default": {
@@ -730,6 +745,19 @@ def _migrate(cfg):
         settings = cfg.setdefault("settings", {})
         settings.setdefault("scroll_force", 50)
         cfg["version"] = 11
+
+    if version < 12:
+        # Upgrade only the untouched Windows default. Explicitly customized
+        # menus keep every action and its position exactly as the user set it.
+        old_default = ["task_view", "play_pause", "win_d", "screenshot_region_clip"]
+        settings = cfg.setdefault("settings", {})
+        if settings.get("actions_ring_slots") == old_default:
+            settings["actions_ring_slots"] = _default_actions_ring_slots()
+        for pdata in cfg.get("profiles", {}).values():
+            mappings = pdata.get("mappings", {})
+            if mappings.get("actions_ring_slots") == old_default:
+                mappings["actions_ring_slots"] = _default_actions_ring_slots()
+        cfg["version"] = 12
 
     cfg.setdefault("settings", {})
     cfg["settings"].setdefault("appearance_mode", "system")

@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, QTimer, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen,
-    QRadialGradient,
+    QLinearGradient, QRadialGradient, QRegion,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -23,6 +23,10 @@ RING_LABEL_MAP: dict[str, str] = {
     "task_view":            "Task View",
     "win_d":                "Show Desktop",
     "screenshot_region_clip": "Screenshot",
+    "screenshot_window_clip": "Window · Copy",
+    "screenshot_region_file": "Region · Save",
+    "screenshot_full_clip": "Screen · Copy",
+    "screenshot_full_file": "Screen · Save",
     "play_pause":           "Play / Pause",
     "next_track":           "Next Track",
     "prev_track":           "Prev Track",
@@ -66,67 +70,49 @@ RING_LABEL_MAP: dict[str, str] = {
 }
 
 
-def _resolve_ring_label(action_id: str, full_label: str) -> str:
-    if action_id in RING_LABEL_MAP:
-        return RING_LABEL_MAP[action_id]
+# The overlay is deliberately lightweight: it draws translucent glass-like
+# circles using Qt instead of continuously blurring the entire desktop.
+_PT_LABELS = {
+    "task_view": "Visão de tarefas", "win_d": "Área de trabalho",
+    "show_desktop": "Área de trabalho", "play_pause": "Reproduzir / pausar",
+    "screenshot_region_clip": "Região · copiar", "screenshot_full_clip": "Tela inteira · copiar",
+    "screenshot_window_clip": "Janela · copiar",
+    "screenshot_region_file": "Região · salvar", "screenshot_full_file": "Tela inteira · salvar",
+    "copy": "Copiar", "paste": "Colar", "cut": "Recortar", "undo": "Desfazer",
+    "none": "Sem ação", "cycle_dpi": "Alterar DPI", "toggle_smart_shift": "SmartShift",
+    "volume_up": "Aumentar volume", "volume_down": "Diminuir volume",
+    "volume_mute": "Silenciar", "next_track": "Próxima faixa", "prev_track": "Faixa anterior",
+}
+
+
+def _resolve_ring_label(action_id: str, full_label: str, language: str = "en") -> str:
     if action_id.startswith("custom:"):
-        # A custom shortcut never has a RING_LABEL_MAP entry and arrives here
-        # with full_label still set to the raw "custom:..." id, so render the
-        # combo instead. Labels are word-wrapped when drawn, so this branch
-        # does not need the truncation the generic fallback applies.
         return custom_action_label(action_id)
-    return full_label[:14]
+    if language == "pt_BR" and action_id in _PT_LABELS:
+        return _PT_LABELS[action_id]
+    return RING_LABEL_MAP.get(action_id, full_label[:24])
 
-
-# ── layout constants ────────────────────────────────────────────────
-
-_INNER_GAP = 4
-_GAP_DEG = 2.5
-_MARGIN = 50
-
-# ── glassmorphism palette ───────────────────────────────────────────
-
-_COLOR_SECTOR = QColor(22, 22, 26, 150)
-_COLOR_SECTOR_HL_CENTER = QColor(0, 212, 170, 70)
-_COLOR_SECTOR_HL_EDGE = QColor(0, 212, 170, 22)
-
-_COLOR_GLASS_BORDER = QColor(255, 255, 255, 48)
-
-_COLOR_OUTER_GLOW_CENTER = QColor(0, 212, 170, 28)
-_COLOR_OUTER_GLOW_EDGE = QColor(0, 212, 170, 0)
-
-_COLOR_DEAD_ZONE = QColor(18, 18, 22, 210)
-_COLOR_DEAD_ZONE_BORDER = QColor(255, 255, 255, 30)
-_COLOR_CENTER_ICON = QColor(255, 255, 255, 140)
-
-_COLOR_LABEL = QColor(255, 255, 255, 220)
-
-# ── animation timing ────────────────────────────────────────────────
 
 _TICK_MS = 16
-_APPEAR_DURATION_MS = 120
-_APPEAR_FRAMES = max(1, _APPEAR_DURATION_MS // _TICK_MS)
-_SECTOR_STAGGER_MS = 40
-_DISMISS_DURATION_MS = 80
-_DISMISS_FRAMES = max(1, _DISMISS_DURATION_MS // _TICK_MS)
-_HIGHLIGHT_SPEED = _TICK_MS / 100.0
-_PULSE_SPEED = (2.0 * math.pi * _TICK_MS) / 2000.0
+_APPEAR_SECONDS = 0.22
+_DISMISS_SECONDS = 0.10
+_MARGIN = 30
 
 
-def _ease_out(t: float) -> float:
-    return 1.0 - (1.0 - t) ** 2
-
-
-def _ease_in(t: float) -> float:
-    return t * t
+def _ease_out_back(value: float) -> float:
+    # A small overshoot gives the menu a soft pop without flashing.
+    c = 1.30
+    return 1.0 + (c + 1.0) * (value - 1.0) ** 3 + c * (value - 1.0) ** 2
 
 
 class ActionsRingOverlay(QWidget):
-    """Radial pie-menu overlay with glassmorphism styling."""
+    """Four floating glass-like actions, with an optional parent menu."""
 
     action_selected = Signal(int)
     cancelled = Signal()
+    back_requested = Signal()
     sector_changed = Signal(int)
+    fully_hidden = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -138,388 +124,298 @@ class ActionsRingOverlay(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-
-        self._slot_labels: list[str] = []
-        self._ring_diameter = 220
-        self._highlighted_sector = -1
-        self._target_sector = -1
+        self._items = []
+        self._slot_labels = []
+        self._ring_diameter = 280
         self._center = QPointF()
         self._interactive = False
-
-        # animation state
-        self._tick_count = 0
+        self._has_parent = False
+        self._rawxy_offset = None
+        self._highlighted_sector = -1
+        self._target_sector = -1
+        self._sector_alphas = []
         self._appear_progress = 1.0
-        self._sector_reveal: list[float] = []
-        self._sector_alphas: list[float] = []
-        self._pulse_phase = 0.0
         self._dismiss_progress = -1.0
-        self._dismiss_step = 0
-
+        self._start_time = 0.0
+        self._dismiss_time = 0.0
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(_TICK_MS)
         self._tick_timer.timeout.connect(self._on_tick)
-
-        self._rawxy_offset = None
-
         self._label_font = QFont()
-        self._label_font.setPixelSize(12)
-        self._label_font.setWeight(QFont.Weight.Medium)
-        self._label_fm = QFontMetricsF(self._label_font)
+        self._label_font.setPixelSize(11)
+        self._label_font.setWeight(QFont.Weight.DemiBold)
 
-        self._center_font = QFont()
-        self._center_font.setPixelSize(14)
-        self._center_fm = QFontMetricsF(self._center_font)
-
-    # -- public API ----------------------------------------------------------
-
-    def show_ring(
-        self,
-        center_x: int,
-        center_y: int,
-        slot_labels: list[str],
-        ring_diameter: int = 220,
-        interactive: bool = False,
-    ) -> None:
-        n = len(slot_labels)
-        self._slot_labels = list(slot_labels)
-        self._ring_diameter = ring_diameter
-        self._highlighted_sector = -1
-        self._target_sector = -1
-        self._interactive = interactive
+    def show_ring(self, center_x: int, center_y: int, slot_labels: list,
+                  ring_diameter: int = 280, interactive: bool = False,
+                  has_parent: bool = False) -> None:
+        import time
+        self._items = [dict(item) if isinstance(item, dict)
+                       else {"label": str(item), "id": "", "folder": False}
+                       for item in slot_labels[:4]]
+        self._slot_labels = [str(item.get("label", "")) for item in self._items]
+        self._ring_diameter = max(200, min(int(ring_diameter), 360))
+        self._interactive = bool(interactive)
+        self._has_parent = bool(has_parent)
         self._rawxy_offset = None if interactive else (0, 0)
-
-        self._tick_count = 0
+        self._highlighted_sector = self._target_sector = -1
+        self._sector_alphas = [0.0] * len(self._items)
         self._appear_progress = 0.0
-        self._sector_reveal = [0.0] * n
-        self._sector_alphas = [0.0] * n
-        self._pulse_phase = 0.0
         self._dismiss_progress = -1.0
-        self._dismiss_step = 0
-
-        widget_size = ring_diameter + _MARGIN * 2
-        half = widget_size // 2
-
-        # Position widget so ring center stays at cursor. Clamp the
-        # widget to stay on-screen, then offset _center within it so
-        # the ring tracks the cursor exactly. Near edges some sectors
-        # may be clipped by the widget boundary — that's acceptable.
-        wx = center_x - half
-        wy = center_y - half
-        screen = QApplication.screenAt(QCursor.pos())
+        self._start_time = time.monotonic()
+        size = self._ring_diameter + _MARGIN * 2
+        half = size // 2
+        wx, wy = int(center_x) - half, int(center_y) - half
+        screen = QApplication.screenAt(QPoint(int(center_x), int(center_y)))
         if screen is None:
-            screens = QApplication.screens()
-            screen = screens[0] if screens else None
+            screen = QApplication.primaryScreen()
         if screen is not None:
-            geom = screen.availableGeometry()
-            clamped_wx = max(geom.left(), min(wx, geom.right() - widget_size))
-            clamped_wy = max(geom.top(), min(wy, geom.bottom() - widget_size))
-        else:
-            clamped_wx, clamped_wy = wx, wy
-
-        self.setFixedSize(widget_size, widget_size)
-        self.move(clamped_wx, clamped_wy)
-        self._center = QPointF(half + (wx - clamped_wx), half + (wy - clamped_wy))
-
+            area = screen.availableGeometry()
+            wx = max(area.left(), min(wx, area.right() - size + 1))
+            wy = max(area.top(), min(wy, area.bottom() - size + 1))
+        self.setFixedSize(size, size)
+        self.move(wx, wy)
+        # Keep every action on screen even when opened near a screen edge.
+        self._center = QPointF(half, half)
+        self._apply_input_mask(self._visual_scale())
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not interactive)
         self.show()
         self.raise_()
         self._tick_timer.start()
+        self.update()
+
+    def global_center(self):
+        return self.mapToGlobal(QPoint(round(self._center.x()), round(self._center.y())))
 
     def hide_ring(self) -> None:
+        import time
+        if not self.isVisible():
+            self.fully_hidden.emit()
+            return
         if self._dismiss_progress >= 0:
             return
         self._dismiss_progress = 0.0
-        self._dismiss_step = 0
+        self._dismiss_time = time.monotonic()
+        if not self._tick_timer.isActive():
+            self._tick_timer.start()
 
     def set_highlighted_sector(self, index: int) -> None:
-        if self._highlighted_sector != index:
-            self._highlighted_sector = index
-            self.update()
+        self._highlighted_sector = index
+        self.update()
 
     def accumulate_rawxy(self, dx: int, dy: int) -> None:
-        off = self._rawxy_offset
-        if off is not None:
-            self._rawxy_offset = (off[0] + dx, off[1] + dy)
+        if self._rawxy_offset is not None:
+            x, y = self._rawxy_offset
+            self._rawxy_offset = (x + dx, y + dy)
 
     @property
     def current_sector(self) -> int:
         return self._highlighted_sector
 
-    # -- painting ------------------------------------------------------------
+    def _bubble_radius(self) -> float:
+        count = max(1, len(self._items))
+        orbit = self._ring_diameter * 0.315
+        return min(self._ring_diameter * 0.175, orbit * math.sin(math.pi / count) * 0.82) if count > 1 else 49.0
 
-    def paintEvent(self, _event) -> None:
-        n = len(self._slot_labels)
-        if n == 0:
-            return
+    def _content_position(self, index: int, count: int) -> QPointF:
+        angle = 2.0 * math.pi * index / max(1, count)
+        orbit = self._ring_diameter * 0.315
+        return QPointF(self._center.x() + orbit * math.sin(angle),
+                       self._center.y() - orbit * math.cos(angle))
 
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
+    def _visual_scale(self) -> float:
         if self._dismiss_progress >= 0:
-            painter.setOpacity(1.0 - _ease_in(self._dismiss_progress))
+            return 1.0 - 0.10 * self._dismiss_progress
+        return 0.72 + 0.28 * _ease_out_back(self._appear_progress)
 
-        if self._dismiss_progress >= 0:
-            scale = 1.0 - 0.08 * _ease_in(self._dismiss_progress)
-        else:
-            scale = 0.85 + 0.15 * _ease_out(self._appear_progress)
-        painter.translate(self._center)
-        painter.scale(scale, scale)
-        painter.translate(-self._center)
+    def _apply_input_mask(self, scale=1.0) -> None:
+        # Only the circles and center receive mouse events. Empty areas pass
+        # through to the app underneath; the existing Windows hook closes us.
+        region = QRegion()
+        for index in range(len(self._items)):
+            pos = self._content_position(index, len(self._items))
+            pos = QPointF(self._center.x() + (pos.x() - self._center.x()) * scale,
+                          self._center.y() + (pos.y() - self._center.y()) * scale)
+            radius = (self._bubble_radius() + 4) * scale
+            region = region.united(QRegion(int(pos.x() - radius), int(pos.y() - radius),
+                                           int(radius * 2 + 1), int(radius * 2 + 1),
+                                           QRegion.RegionType.Ellipse))
+        center_radius = 23 * scale
+        region = region.united(QRegion(int(self._center.x() - center_radius),
+                                       int(self._center.y() - center_radius),
+                                       int(center_radius * 2 + 1), int(center_radius * 2 + 1),
+                                       QRegion.RegionType.Ellipse))
+        self.setMask(region)
 
-        outer_r = self._ring_diameter / 2.0
-        inner_r = DEAD_ZONE_RADIUS + _INNER_GAP
-        sector_span = 360.0 / n
-        gap_half = _GAP_DEG / 2.0
+    def _unscaled(self, local):
+        scale = self._visual_scale()
+        return QPointF(self._center.x() + (local.x() - self._center.x()) / scale,
+                       self._center.y() + (local.y() - self._center.y()) / scale)
 
-        # outer glow halo
-        glow_r = outer_r + 18
-        glow_grad = QRadialGradient(self._center, glow_r)
-        glow_grad.setColorAt(0.6, _COLOR_OUTER_GLOW_CENTER)
-        glow_grad.setColorAt(1.0, _COLOR_OUTER_GLOW_EDGE)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(glow_grad)
-        painter.drawEllipse(self._center, glow_r, glow_r)
+    def _item_at(self, local) -> int:
+        local = self._unscaled(local)
+        for index in range(len(self._items)):
+            pos = self._content_position(index, len(self._items))
+            if math.hypot(local.x() - pos.x(), local.y() - pos.y()) <= self._bubble_radius() + 4:
+                return index
+        return -1
 
-        # sectors
-        for i in range(n):
-            start_deg = 90.0 - i * sector_span - sector_span / 2.0 + gap_half
-            span = sector_span - _GAP_DEG
-            path = self._sector_path(self._center, outer_r, inner_r, start_deg, span)
-
-            reveal = self._sector_reveal[i] if i < len(self._sector_reveal) else 1.0
-            hl = self._sector_alphas[i] if i < len(self._sector_alphas) else 0.0
-
-            if hl > 0.5 and self._dismiss_progress < 0:
-                pulse = 0.85 + 0.15 * math.sin(self._pulse_phase)
-            else:
-                pulse = 1.0
-
-            if hl > 0.01:
-                mid = self._content_position(i, n)
-                hl_grad = QRadialGradient(mid, outer_r * 0.6)
-                center_c = QColor(
-                    _COLOR_SECTOR_HL_CENTER.red(),
-                    _COLOR_SECTOR_HL_CENTER.green(),
-                    _COLOR_SECTOR_HL_CENTER.blue(),
-                    int(_COLOR_SECTOR_HL_CENTER.alpha() * hl * pulse),
-                )
-                edge_c = QColor(
-                    _COLOR_SECTOR_HL_EDGE.red(),
-                    _COLOR_SECTOR_HL_EDGE.green(),
-                    _COLOR_SECTOR_HL_EDGE.blue(),
-                    int(_COLOR_SECTOR_HL_EDGE.alpha() * hl * pulse),
-                )
-                hl_grad.setColorAt(0.0, center_c)
-                hl_grad.setColorAt(1.0, edge_c)
-
-                base_c = QColor(
-                    _COLOR_SECTOR.red(), _COLOR_SECTOR.green(),
-                    _COLOR_SECTOR.blue(), int(_COLOR_SECTOR.alpha() * reveal),
-                )
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(base_c)
-                painter.drawPath(path)
-                painter.setBrush(hl_grad)
-                painter.drawPath(path)
-            else:
-                fill = QColor(
-                    _COLOR_SECTOR.red(), _COLOR_SECTOR.green(),
-                    _COLOR_SECTOR.blue(), int(_COLOR_SECTOR.alpha() * reveal),
-                )
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(fill)
-                painter.drawPath(path)
-
-            if reveal > 0.01:
-                border_pen = QPen(
-                    QColor(
-                        _COLOR_GLASS_BORDER.red(), _COLOR_GLASS_BORDER.green(),
-                        _COLOR_GLASS_BORDER.blue(),
-                        int(_COLOR_GLASS_BORDER.alpha() * reveal),
-                    ),
-                    1.5,
-                )
-                border_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                painter.setPen(border_pen)
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(path)
-
-        # dead zone center
-        painter.setPen(QPen(_COLOR_DEAD_ZONE_BORDER, 1.0))
-        painter.setBrush(_COLOR_DEAD_ZONE)
-        painter.drawEllipse(self._center, DEAD_ZONE_RADIUS, DEAD_ZONE_RADIUS)
-
-        painter.setPen(_COLOR_CENTER_ICON)
-        painter.setFont(self._center_font)
-        x_char = "×"
-        tw = self._center_fm.horizontalAdvance(x_char)
-        th = self._center_fm.height()
-        painter.drawText(
-            QPointF(self._center.x() - tw / 2, self._center.y() + th / 4),
-            x_char,
-        )
-
-        # labels (word-wrapped, vertically centered in sector)
-        painter.setFont(self._label_font)
-        max_label_w = outer_r - inner_r - 4
-        wrap_flags = Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap
-        for i in range(n):
-            reveal = self._sector_reveal[i] if i < len(self._sector_reveal) else 1.0
-            if reveal < 0.01:
-                continue
-
-            pos = self._content_position(i, n)
-            label_text = self._slot_labels[i]
-
-            label_color = QColor(
-                _COLOR_LABEL.red(), _COLOR_LABEL.green(),
-                _COLOR_LABEL.blue(), int(_COLOR_LABEL.alpha() * reveal),
-            )
-            painter.setPen(label_color)
-            measure_rect = QRectF(0, 0, max_label_w, 200)
-            bounding = self._label_fm.boundingRect(measure_rect, wrap_flags, label_text)
-            draw_rect = QRectF(
-                pos.x() - max_label_w / 2,
-                pos.y() - bounding.height() / 2,
-                max_label_w,
-                bounding.height() + 2,
-            )
-            painter.drawText(draw_rect, wrap_flags, label_text)
-
-        painter.end()
-
-    @staticmethod
-    def _sector_path(
-        center: QPointF, outer_r: float, inner_r: float,
-        start_deg: float, span_deg: float,
-    ) -> QPainterPath:
-        path = QPainterPath()
-        outer_rect = QRectF(
-            center.x() - outer_r, center.y() - outer_r,
-            outer_r * 2, outer_r * 2,
-        )
-        inner_rect = QRectF(
-            center.x() - inner_r, center.y() - inner_r,
-            inner_r * 2, inner_r * 2,
-        )
-        # explicitly draw all four edges for a clean annular sector
-        s_rad = math.radians(start_deg)
-        e_rad = math.radians(start_deg + span_deg)
-
-        path.moveTo(
-            center.x() + inner_r * math.cos(s_rad),
-            center.y() - inner_r * math.sin(s_rad),
-        )
-        path.lineTo(
-            center.x() + outer_r * math.cos(s_rad),
-            center.y() - outer_r * math.sin(s_rad),
-        )
-        path.arcTo(outer_rect, start_deg, span_deg)
-        path.lineTo(
-            center.x() + inner_r * math.cos(e_rad),
-            center.y() - inner_r * math.sin(e_rad),
-        )
-        path.arcTo(inner_rect, start_deg + span_deg, -span_deg)
-        path.closeSubpath()
-        return path
-
-    # -- mouse interaction (toggle mode only) --------------------------------
+    def contains_global(self, global_pos) -> bool:
+        local = self.mapFromGlobal(global_pos)
+        if self._item_at(local) >= 0:
+            return True
+        local = self._unscaled(local)
+        return math.hypot(local.x() - self._center.x(), local.y() - self._center.y()) <= 23
 
     def mousePressEvent(self, event) -> None:
         if not self._interactive or event.button() != Qt.MouseButton.LeftButton:
             event.ignore()
             return
-        local = self.mapFromGlobal(event.globalPosition().toPoint())
-        dx = local.x() - self._center.x()
-        dy = local.y() - self._center.y()
-        dist = math.hypot(dx, dy)
-        radius = self._ring_diameter / 2.0
-        if dist < DEAD_ZONE_RADIUS:
-            self.cancelled.emit()
-        elif dist <= radius:
-            sector = self._cursor_to_sector(event.globalPosition().toPoint())
-            if sector >= 0:
-                self.action_selected.emit(sector)
-            else:
-                self.cancelled.emit()
+        local = event.position()
+        sector = self._item_at(local)
+        if sector >= 0:
+            self._interactive = False  # Ignore double clicks during the transition.
+            self.action_selected.emit(sector)
+        elif math.hypot(self._unscaled(local).x() - self._center.x(),
+                        self._unscaled(local).y() - self._center.y()) <= 23:
+            self._interactive = False
+            (self.back_requested if self._has_parent else self.cancelled).emit()
         else:
             self.cancelled.emit()
         event.accept()
 
-    # -- internal helpers ----------------------------------------------------
-
     def _cursor_to_sector(self, global_pos) -> int:
         local = self.mapFromGlobal(global_pos)
-        dx = local.x() - self._center.x()
-        dy = local.y() - self._center.y()
-        return angle_to_sector(dx, dy, len(self._slot_labels))
+        return self._item_at(local)
 
-    def _content_position(self, sector_index: int, num_sectors: int) -> QPointF:
-        sector_span = 360.0 / num_sectors
-        mid_angle_deg = sector_index * sector_span
-        mid_angle_rad = math.radians(mid_angle_deg)
-        inner_r = DEAD_ZONE_RADIUS + _INNER_GAP
-        outer_r = self._ring_diameter / 2.0
-        mid_r = (inner_r + outer_r) / 2.0
-        x = self._center.x() + mid_r * math.sin(mid_angle_rad)
-        y = self._center.y() - mid_r * math.cos(mid_angle_rad)
-        return QPointF(x, y)
+    def paintEvent(self, _event) -> None:
+        if not self._items:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self._dismiss_progress >= 0:
+            painter.setOpacity(max(0.0, 1.0 - self._dismiss_progress))
+        scale = self._visual_scale()
+        painter.translate(self._center)
+        painter.scale(scale, scale)
+        painter.translate(-self._center)
+
+        radius = self._bubble_radius()
+        for index, item in enumerate(self._items):
+            pos = self._content_position(index, len(self._items))
+            active = self._sector_alphas[index] if index < len(self._sector_alphas) else 0.0
+            shadow = QRadialGradient(pos, radius + 8)
+            shadow.setColorAt(0.0, QColor(5, 12, 23, 115))
+            shadow.setColorAt(1.0, QColor(5, 12, 23, 0))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(shadow)
+            painter.drawEllipse(pos, radius + 7, radius + 7)
+            glass = QLinearGradient(pos.x(), pos.y() - radius, pos.x(), pos.y() + radius)
+            glass.setColorAt(0, QColor(68, int(102 + 66 * active), int(130 + 22 * active), 220))
+            glass.setColorAt(0.48, QColor(31, int(55 + 46 * active), int(76 + 20 * active), 225))
+            glass.setColorAt(1, QColor(16, int(32 + 40 * active), int(47 + 17 * active), 235))
+            painter.setBrush(glass)
+            painter.setPen(QPen(QColor(160, 255, 218, int(65 + 130 * active)), 1.4))
+            painter.drawEllipse(pos, radius, radius)
+            # A soft highlight across the top edge suggests curved glass.
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(255, 255, 255, 75), 1.1))
+            painter.drawArc(QRectF(pos.x()-radius+3, pos.y()-radius+3,
+                                   2*radius-6, 2*radius-6), 28*16, 124*16)
+            self._draw_icon(painter, QPointF(pos.x(), pos.y() - 12), str(item.get("id", "")), bool(item.get("folder")))
+            painter.setFont(self._label_font)
+            painter.setPen(QColor(239, 249, 250, 245))
+            label_rect = QRectF(pos.x()-radius+5, pos.y()+5, radius*2-10, radius-8)
+            painter.drawText(label_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
+                             str(item.get("label", "")))
+            if item.get("folder"):
+                painter.setPen(QPen(QColor(115, 255, 197, 230), 1.7))
+                x, y = pos.x()+radius*0.58, pos.y()-radius*0.58
+                painter.drawLine(QPointF(x-2, y-4), QPointF(x+2, y))
+                painter.drawLine(QPointF(x+2, y), QPointF(x-2, y+4))
+
+        painter.setBrush(QColor(12, 24, 35, 205))
+        painter.setPen(QPen(QColor(166, 244, 221, 105), 1.0))
+        painter.drawEllipse(self._center, 19, 19)
+        painter.setPen(QPen(QColor(202, 255, 234, 225), 1.8))
+        if self._has_parent:
+            painter.drawLine(QPointF(self._center.x()+5, self._center.y()), QPointF(self._center.x()-5, self._center.y()))
+            painter.drawLine(QPointF(self._center.x()-5, self._center.y()), QPointF(self._center.x(), self._center.y()-5))
+            painter.drawLine(QPointF(self._center.x()-5, self._center.y()), QPointF(self._center.x(), self._center.y()+5))
+        else:
+            painter.drawLine(QPointF(self._center.x()-4, self._center.y()-4), QPointF(self._center.x()+4, self._center.y()+4))
+            painter.drawLine(QPointF(self._center.x()+4, self._center.y()-4), QPointF(self._center.x()-4, self._center.y()+4))
+        painter.end()
+
+    @staticmethod
+    def _draw_icon(painter, center: QPointF, action_id: str, is_folder: bool) -> None:
+        painter.save()
+        painter.translate(center)
+        pen = QPen(QColor(238, 255, 250, 242), 1.8)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        if action_id.startswith("screenshot"):
+            painter.drawRoundedRect(QRectF(-12, -7, 24, 17), 3, 3)
+            painter.drawEllipse(QPointF(0, 1), 4, 4)
+            painter.drawLine(QPointF(-7, -7), QPointF(-4, -10))
+            painter.drawLine(QPointF(-4, -10), QPointF(2, -10))
+        elif is_folder:
+            path = QPainterPath(QPointF(-12, -5))
+            path.lineTo(-12, 9); path.lineTo(12, 9); path.lineTo(12, -4)
+            path.lineTo(0, -4); path.lineTo(-3, -8); path.lineTo(-12, -8); path.closeSubpath()
+            painter.drawPath(path)
+        elif action_id in ("task_view", "mission_control", "app_expose"):
+            painter.drawRoundedRect(QRectF(-11, -7, 18, 14), 2, 2)
+            painter.drawLine(QPointF(-6, -11), QPointF(11, -11))
+            painter.drawLine(QPointF(11, -11), QPointF(11, 3))
+        elif action_id in ("win_d", "show_desktop"):
+            painter.drawRoundedRect(QRectF(-12, -9, 24, 16), 2, 2)
+            painter.drawLine(QPointF(0, 7), QPointF(0, 11))
+            painter.drawLine(QPointF(-6, 11), QPointF(6, 11))
+        elif action_id == "play_pause":
+            path = QPainterPath(QPointF(-10, -10)); path.lineTo(0, 0); path.lineTo(-10, 10); path.closeSubpath()
+            painter.drawPath(path)
+            painter.drawLine(QPointF(5, -9), QPointF(5, 9))
+            painter.drawLine(QPointF(10, -9), QPointF(10, 9))
+        else:
+            painter.drawEllipse(QPointF(-7, 0), 1.5, 1.5)
+            painter.drawEllipse(QPointF(0, 0), 1.5, 1.5)
+            painter.drawEllipse(QPointF(7, 0), 1.5, 1.5)
+        painter.restore()
 
     def _on_tick(self) -> None:
-        needs_repaint = False
-        self._tick_count += 1
-
-        # cursor poll
-        off = self._rawxy_offset
-        if off is not None:
-            sector = angle_to_sector(off[0], off[1], len(self._slot_labels))
+        import time
+        now = time.monotonic()
+        if self._rawxy_offset is not None:
+            sector = angle_to_sector(*self._rawxy_offset, len(self._items))
         else:
             sector = self._cursor_to_sector(QCursor.pos())
         if sector != self._target_sector:
             self._target_sector = sector
             self.sector_changed.emit(sector)
-
-        # appear scale
-        if self._appear_progress < 1.0:
-            self._appear_progress = min(1.0, self._tick_count / _APPEAR_FRAMES)
-            needs_repaint = True
-
-        # sector stagger reveal (uses tick_count, not appear_step)
-        stagger_frames = max(1.0, _SECTOR_STAGGER_MS / _TICK_MS)
-        for i in range(len(self._sector_reveal)):
-            if self._sector_reveal[i] < 1.0:
-                delay_frames = i * stagger_frames
-                effective = self._tick_count - delay_frames
-                if effective > 0:
-                    self._sector_reveal[i] = min(1.0, effective / 4.0)
-                    needs_repaint = True
-
-        # highlight interpolation
-        for i in range(len(self._sector_alphas)):
-            target = 1.0 if i == self._target_sector else 0.0
-            current = self._sector_alphas[i]
-            if abs(current - target) > 0.001:
-                if current < target:
-                    self._sector_alphas[i] = min(target, current + _HIGHLIGHT_SPEED)
-                else:
-                    self._sector_alphas[i] = max(target, current - _HIGHLIGHT_SPEED)
-                needs_repaint = True
+        repaint = False
+        was_appearing = self._appear_progress < 1.0
+        if was_appearing:
+            self._appear_progress = min(1.0, (now - self._start_time) / _APPEAR_SECONDS)
+            repaint = True
+        for index, value in enumerate(self._sector_alphas):
+            target = 1.0 if index == sector else 0.0
+            updated = value + max(-0.16, min(0.16, target - value))
+            if abs(updated - value) > 0.001:
+                self._sector_alphas[index] = updated
+                repaint = True
         self._highlighted_sector = self._target_sector
-
-        # pulse
-        if self._target_sector >= 0 and self._dismiss_progress < 0:
-            self._pulse_phase += _PULSE_SPEED
-            needs_repaint = True
-
-        # dismiss
         if self._dismiss_progress >= 0:
-            self._dismiss_step += 1
-            self._dismiss_progress = min(1.0, self._dismiss_step / _DISMISS_FRAMES)
-            needs_repaint = True
+            self._dismiss_progress = min(1.0, (now - self._dismiss_time) / _DISMISS_SECONDS)
+            repaint = True
             if self._dismiss_progress >= 1.0:
                 self._tick_timer.stop()
                 self._rawxy_offset = None
                 self.hide()
+                self.fully_hidden.emit()
                 return
-
-        if needs_repaint:
+        if repaint:
+            if was_appearing or self._dismiss_progress >= 0:
+                self._apply_input_mask(self._visual_scale())
             self.update()

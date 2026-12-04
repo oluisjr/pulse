@@ -9,9 +9,10 @@ from ui.windows_screenshot import (
     WindowsScreenshotController,
     build_monitor_maps,
     capture_virtual_desktop,
+    crop_physical_window,
     crop_logical_region,
 )
-from ui.screenshot_common import SCREENSHOT_FULL_FILE
+from ui.screenshot_common import SCREENSHOT_FULL_FILE, SCREENSHOT_WINDOW_CLIP
 
 
 class WindowsScreenshotGeometryTests(unittest.TestCase):
@@ -63,6 +64,22 @@ class WindowsScreenshotGeometryTests(unittest.TestCase):
         self.assertEqual(capture.image.size, (200, 50))
         self.assertEqual(capture.image.getpixel((25, 10)), (255, 0, 0))
         self.assertEqual(capture.image.getpixel((175, 10)), (0, 0, 255))
+
+    def test_active_window_crop_clips_to_virtual_desktop(self):
+        image = Image.new("RGB", (200, 100), (10, 20, 30))
+        capture = VirtualCapture(image, IntRect(-100, 0, 100, 100), ())
+        cropped = crop_physical_window(capture, IntRect(-120, 10, -50, 50))
+        self.assertEqual(cropped.size, (50, 40))
+
+    def test_active_window_capture_goes_to_clipboard(self):
+        from unittest.mock import patch
+        capture = VirtualCapture(Image.new("RGB", (100, 100)), IntRect(0, 0, 100, 100), ())
+        controller = WindowsScreenshotController()
+        with (patch("ui.windows_screenshot.foreground_window_rect", return_value=IntRect(10, 20, 50, 60)),
+              patch("ui.windows_screenshot.capture_virtual_desktop", return_value=capture),
+              patch("ui.windows_screenshot.copy_image_to_clipboard") as copy_image):
+            controller._handle_request(SCREENSHOT_WINDOW_CLIP)
+        self.assertEqual(copy_image.call_args.args[0].size, (40, 40))
 
     def test_file_delivery_uses_injected_path_factory(self):
         statuses = []

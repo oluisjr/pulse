@@ -12,6 +12,7 @@ SCREENSHOT_REGION_CLIP = "screenshot_region_clip"
 SCREENSHOT_REGION_FILE = "screenshot_region_file"
 SCREENSHOT_FULL_CLIP = "screenshot_full_clip"
 SCREENSHOT_FULL_FILE = "screenshot_full_file"
+SCREENSHOT_WINDOW_CLIP = "screenshot_window_clip"
 
 SCREENSHOT_ACTIONS = frozenset({
     SCREENSHOT_REGION_CLIP,

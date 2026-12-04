@@ -49,6 +49,8 @@ SCREENSHOT_ACTIONS = frozenset({
     "screenshot_full_clip",
     "screenshot_full_file",
 })
+if sys.platform == "win32":
+    SCREENSHOT_ACTIONS = SCREENSHOT_ACTIONS | {"screenshot_window_clip"}
 
 _screenshot_action_handler = None
 
@@ -628,6 +630,11 @@ if sys.platform == "win32":
         },
         "screenshot_region_clip": {
             "label": "Screenshot Region → Clipboard",
+            "keys": [],
+            "category": "Screenshot",
+        },
+        "screenshot_window_clip": {
+            "label": "Screenshot Active Window → Clipboard",
             "keys": [],
             "category": "Screenshot",
         },
