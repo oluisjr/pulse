@@ -1,0 +1,22 @@
+PULSE 0.2 BETA — WINDOWS 11 (64 BITS)
+
+USO PESSOAL, SEM INSTALADOR
+
+1. Extraia TODA a pasta do ZIP em um local permitido, como Documentos.
+2. Conecte o MX Master 3S por Bluetooth no Windows e abra Pulse.exe.
+3. Na tela do mouse, o modelo 3D carrega pela internet, a partir do Sketchfab. Se não carregar, escolha Usar 2D; o restante do aplicativo funciona com a imagem 2D.
+4. Para selecionar um botão diretamente no 3D, clique em Calibrar, escolha um controle na lista e clique na parte correspondente do modelo. Repita para pelo menos dois controles. A calibração é salva no seu usuário e pode ser limpa e refeita.
+5. Clique no botão calibrado no modelo e escolha uma das ações no menu em círculo. Use Todas para a lista completa. A roda lateral mantém duas ações, uma para cada direção.
+6. Em Perfis, adicione um aplicativo para configurar ações específicas quando ele estiver em foco. Deixe o Pulse aberto; ao fechar a janela, ele continua na bandeja do Windows. Use Sair no ícone para encerrar.
+
+O 3D é uma integração experimental. Nesta sessão foram testadas a interface, a comunicação simulada com o visualizador e as regras de calibração; não foi possível testar o carregamento 3D real nem executar o aplicativo no Windows com o seu mouse. A visualização também depende do funcionamento do Sketchfab e de acesso permitido pela rede corporativa.
+
+Com o Logitech conectado, alguns mapeamentos comuns podem também afetar outro mouse ou touchpad.
+
+O Pulse não solicita administrador. Um aplicativo sem elevação pode não conseguir enviar comandos para janelas abertas com privilégios maiores. A empresa pode bloquear aplicativos não assinados ou conexões externas; o Pulse não contorna essas regras. Não use o Pulse e o Options+ ao mesmo tempo.
+
+As configurações ficam em %APPDATA%\Pulse\config.json e os logs em %APPDATA%\Pulse\logs. O início com o Windows vem desativado. Para restaurar o uso normal dos botões, desative o mapeamento ou saia pelo ícone da bandeja.
+
+Modelo 3D no visualizador online: Logitech MX Master 3S, de Krystian, hospedado pelo Sketchfab: https://sketchfab.com/3d-models/logitech-mx-master-3s-e3f9cfe03c0e4aa79570cfd2402e65fd . O arquivo do modelo não é distribuído com o Pulse.
+
+O Pulse é uma adaptação do projeto aberto Mouser 3.7.4, de Tom Badash e colaboradores, sob licença MIT; veja LICENSE-Mouser.txt. O aplicativo usa PySide6/Qt e Qt WebEngine: https://doc.qt.io/qtforpython-6/ e https://doc.qt.io/qt-6/licensing.html .

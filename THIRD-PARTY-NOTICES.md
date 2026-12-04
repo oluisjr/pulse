@@ -1,0 +1,8 @@
+# Créditos e componentes de terceiros
+
+- **Mouser**, por Tom Badash e colaboradores: o Pulse é uma adaptação do projeto [Mouser](https://github.com/TomBadash/Mouser), revisão `7bd6737d872beeb4d21249edbc8e32960e5b0806`. A licença MIT original e seu aviso de copyright estão em [LICENSE](LICENSE). O README original é preservado em [README-MOUSER.md](README-MOUSER.md).
+- **Modelo Logitech MX Master 3S**, por [Krystian](https://sketchfab.com/kporabik): o visualizador online carrega o [modelo publicado no Sketchfab](https://sketchfab.com/3d-models/logitech-mx-master-3s-e3f9cfe03c0e4aa79570cfd2402e65fd). O arquivo do modelo não é incluído no Pulse. O visualizador precisa de conexão e depende das condições do Sketchfab.
+- **Qt e PySide6 / Qt for Python**, incluindo Qt WebEngine: o pacote de Windows inclui bibliotecas compartilhadas da versão 6.12.0. PySide6 é disponibilizado sob LGPLv3, GPLv2/GPLv3 ou licença comercial, conforme o componente e a distribuição. As licenças LGPLv3 e GPLv3 estão em [LICENSES](LICENSES/); as informações de fontes e de licenciamento estão em [Qt for Python](https://doc.qt.io/qtforpython-6/) e [Qt WebEngine](https://doc.qt.io/qt-6/qtwebengine-licensing.html).
+- O pacote inclui ainda **Python**, **hidapi**, **Pillow** e o bootloader do **PyInstaller**, com suas respectivas licenças e avisos dos projetos. Consulte [Python](https://docs.python.org/3/license.html), [hidapi](https://github.com/libusb/hidapi), [Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE) e [PyInstaller](https://pyinstaller.org/en/stable/license.html).
+
+Logitech e MX Master são marcas de seus respectivos titulares. Pulse é um projeto independente.
