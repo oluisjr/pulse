@@ -596,7 +596,7 @@ class Backend(QObject):
 
     @Property(list, notify=deviceLayoutChanged)
     def ringTopActions(self):
-        return [{"id": "__folder__", "label": "Pasta de ações", "category": "Other"},
+        return [{"id": "__folder__", "label": "Action folder", "category": "Other"},
                 *self.ringLeafActions]
 
     @Property(list, constant=True)

@@ -6,7 +6,9 @@ import "Theme.js" as Theme
 
 Item {
     id: scrollPage
+    objectName: "pulseGeneralSettings"
     readonly property var theme: Theme.palette(uiState.darkMode)
+    property string selectedSection: "device"
 
     // Reactive shortcut — all s["key"] bindings update when lm.languageChanged fires
     property var s: lm.strings
@@ -72,7 +74,8 @@ Item {
 
         Column {
             id: mainCol
-            width: pageScroll.availableWidth
+            width: Math.min(pageScroll.availableWidth, 1040)
+            x: Math.max(0, (pageScroll.availableWidth - width) / 2)
             spacing: 0
 
             Item {
@@ -115,17 +118,91 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
             }
 
-            Item { width: 1; height: 24 }
+            Item { width: 1; height: 20 }
+
+            // Small, persistent categories replace one long wall of settings.
+            Row {
+                width: parent.width - 72
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 6
+                Repeater {
+                    model: [
+                        { key: "device", icon: "mouse-simple", label: s["settings.device"] || "Mouse" },
+                        { key: "app", icon: "sliders-horizontal", label: s["settings.app"] || "App" },
+                        { key: "captures", icon: "circle", label: s["settings.captures"] || "Screenshots" }
+                    ]
+                    SettingsTab {
+                        required property var modelData
+                        objectName: "settingsTab_" + modelData.key
+                        label: modelData.label
+                        icon: modelData.icon
+                        selected: scrollPage.selectedSection === modelData.key
+                        onActivated: {
+                            scrollPage.selectedSection = modelData.key
+                            pageScroll.ScrollBar.vertical.position = 0
+                        }
+                    }
+                }
+            }
+
+            Item { width: 1; height: 16 }
+            Column {
+                width: parent.width - 72
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 5
+                Text {
+                    text: scrollPage.selectedSection === "device" ? (s["settings.device_heading"] || "Make the mouse yours")
+                          : scrollPage.selectedSection === "app" ? (s["settings.app_heading"] || "Make Pulse feel like home")
+                          : (s["settings.capture_heading"] || "Keep your captures organized")
+                    color: scrollPage.theme.textPrimary
+                    font { family: uiState.fontFamily; pixelSize: 19; bold: true }
+                }
+                Text {
+                    width: parent.width
+                    text: scrollPage.selectedSection === "device" ? (s["settings.device_help"] || "Adjust the pointer and scrolling to fit the way you work.")
+                          : scrollPage.selectedSection === "app" ? (s["settings.app_help"] || "Choose your appearance, language and startup preferences.")
+                          : (s["settings.capture_help"] || "Choose where screenshots saved as files will go.")
+                    color: scrollPage.theme.textSecondary
+                    font { family: uiState.fontFamily; pixelSize: 12 }
+                    wrapMode: Text.WordWrap
+                }
+            }
+            Item { width: 1; height: 18 }
+
+            Rectangle {
+                width: parent.width - 72
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: connectionCopy.implicitHeight + 28
+                radius: 16
+                visible: scrollPage.selectedSection === "device" && !backend.hidFeaturesReady
+                color: scrollPage.theme.bgElevated
+                border.color: scrollPage.theme.border
+                Row {
+                    id: connectionCopy
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
+                    spacing: 10
+                    AppIcon { width: 18; height: 18; name: "info"; iconColor: scrollPage.theme.accent }
+                    Text {
+                        width: parent.width - 30
+                        text: s["settings.device_unavailable"] || "Connect your mouse to adjust DPI and SmartShift. Scroll direction is still available below."
+                        color: scrollPage.theme.textSecondary
+                        font { family: uiState.fontFamily; pixelSize: 12 }
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+            Item { width: 1; height: 16; visible: scrollPage.selectedSection === "device" && !backend.hidFeaturesReady }
 
             // ── DPI / Pointer Speed ───────────────────────────────
             Rectangle {
                 id: dpiCard
-                visible: backend.hidFeaturesReady
+                objectName: "pulseDpiSettings"
+                visible: scrollPage.selectedSection === "device" && backend.hidFeaturesReady
                 width: parent.width - 72
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: dpiContent.implicitHeight + 40
-                radius: Theme.radius
-                color: scrollPage.theme.bgCard
+                radius: 20
+                color: scrollPage.theme.bgElevated
                 border.width: 1
                 border.color: scrollPage.theme.border
 
@@ -292,16 +369,16 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 16; visible: backend.smartShiftSupported && backend.deviceHasSmartShift }
+            Item { width: 1; height: 16; visible: scrollPage.selectedSection === "device" && backend.hidFeaturesReady && backend.smartShiftSupported && backend.deviceHasSmartShift }
 
             // ── Scroll Wheel Mode ─────────────────────────────────
             Rectangle {
-                visible: backend.smartShiftSupported && backend.deviceHasSmartShift
+                visible: scrollPage.selectedSection === "device" && backend.hidFeaturesReady && backend.smartShiftSupported && backend.deviceHasSmartShift
                 width: parent.width - 72
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: smartShiftContent.implicitHeight + 40
-                radius: Theme.radius
-                color: scrollPage.theme.bgCard
+                radius: 20
+                color: scrollPage.theme.bgElevated
                 border.width: 1
                 border.color: scrollPage.theme.border
 
@@ -347,6 +424,7 @@ Item {
 
                         Switch {
                             id: smartShiftToggle
+                            Layout.preferredWidth: 56
                             checked: backend.smartShiftEnabled
                             focusPolicy: Qt.StrongFocus
                             Material.accent: scrollPage.theme.accent
@@ -593,15 +671,17 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 16 }
+            Item { width: 1; height: 16; visible: scrollPage.selectedSection === "device" && (backend.hidFeaturesReady || (backend.smartShiftSupported && backend.deviceHasSmartShift)) }
 
             // ── Appearance ────────────────────────────────────────
             Rectangle {
+                objectName: "pulseAppearanceSettings"
+                visible: scrollPage.selectedSection === "app"
                 width: parent.width - 72
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: appearanceContent.implicitHeight + 40
-                radius: Theme.radius
-                color: scrollPage.theme.bgCard
+                radius: 20
+                color: scrollPage.theme.bgElevated
                 border.width: 1
                 border.color: scrollPage.theme.border
 
@@ -688,15 +768,16 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 16 }
+            Item { width: 1; height: 16; visible: scrollPage.selectedSection === "app" }
 
             // ── Language ──────────────────────────────────────────
             Rectangle {
+                visible: scrollPage.selectedSection === "app"
                 width: parent.width - 72
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: languageContent.implicitHeight + 40
-                radius: Theme.radius
-                color: scrollPage.theme.bgCard
+                radius: 20
+                color: scrollPage.theme.bgElevated
                 border.width: 1
                 border.color: scrollPage.theme.border
 
@@ -786,16 +867,16 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 16 }
+            Item { width: 1; height: 16; visible: scrollPage.selectedSection === "app" && backend.supportsStartAtLogin }
 
             // ── Startup ───────────────────────────────────────────
             Rectangle {
-                visible: backend.supportsStartAtLogin
+                visible: scrollPage.selectedSection === "app" && backend.supportsStartAtLogin
                 width: parent.width - 72
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: startupContent.implicitHeight + 40
-                radius: Theme.radius
-                color: scrollPage.theme.bgCard
+                radius: 20
+                color: scrollPage.theme.bgElevated
                 border.width: 1
                 border.color: scrollPage.theme.border
 
@@ -856,6 +937,7 @@ Item {
 
                             Switch {
                                 id: startAtLoginSwitch
+                                Layout.preferredWidth: 56
                                 checked: backend.startAtLogin
                                 focusPolicy: Qt.StrongFocus
                                 Material.accent: scrollPage.theme.accent
@@ -890,6 +972,7 @@ Item {
 
                             Switch {
                                 id: startMinimizedSwitch
+                                Layout.preferredWidth: 56
                                 checked: backend.startMinimized
                                 focusPolicy: Qt.StrongFocus
                                 Material.accent: scrollPage.theme.accent
@@ -903,18 +986,15 @@ Item {
                 }
             }
 
-            Item {
-                width: 1
-                height: backend.supportsStartAtLogin ? 16 : 0
-            }
-
             // ── Screenshots ───────────────────────────────────────
             Rectangle {
+                objectName: "pulseScreenshotSettings"
+                visible: scrollPage.selectedSection === "captures"
                 width: parent.width - 72
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: screenshotContent.implicitHeight + 40
-                radius: Theme.radius
-                color: scrollPage.theme.bgCard
+                radius: 20
+                color: scrollPage.theme.bgElevated
                 border.width: 1
                 border.color: scrollPage.theme.border
 
@@ -1059,15 +1139,15 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 16 }
-
             // ── Scroll Direction ──────────────────────────────────
             Rectangle {
+                objectName: "pulseScrollDirectionSettings"
+                visible: scrollPage.selectedSection === "device"
                 width: parent.width - 72
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: scrollContent.implicitHeight + 40
-                radius: Theme.radius
-                color: scrollPage.theme.bgCard
+                radius: 20
+                color: scrollPage.theme.bgElevated
                 border.width: 1
                 border.color: scrollPage.theme.border
 
@@ -1102,9 +1182,9 @@ Item {
 
                     Rectangle {
                         width: parent.width
-                        height: 52
+                        height: 64
                         radius: 10
-                        color: scrollPage.theme.bgSubtle
+                        color: "transparent"
 
                         RowLayout {
                             anchors {
@@ -1113,18 +1193,16 @@ Item {
                                 rightMargin: 16
                             }
 
-                            Text {
-                                text: s["scroll.invert_vertical"]
-                                font {
-                                    family: uiState.fontFamily
-                                    pixelSize: 13
-                                }
-                                color: scrollPage.theme.textPrimary
+                            Column {
                                 Layout.fillWidth: true
+                                spacing: 3
+                                Text { text: s["scroll.invert_vertical"]; font { family: uiState.fontFamily; pixelSize: 13 } color: scrollPage.theme.textPrimary }
+                                Text { text: s["settings.vertical_help"] || "Reverse the main wheel."; font { family: uiState.fontFamily; pixelSize: 11 } color: scrollPage.theme.textSecondary }
                             }
 
                             Switch {
                                 id: vscrollSwitch
+                                Layout.preferredWidth: 56
                                 checked: backend.invertVScroll
                                 focusPolicy: Qt.StrongFocus
                                 Material.accent: scrollPage.theme.accent
@@ -1136,9 +1214,9 @@ Item {
 
                     Rectangle {
                         width: parent.width
-                        height: 52
+                        height: 64
                         radius: 10
-                        color: scrollPage.theme.bgSubtle
+                        color: "transparent"
 
                         RowLayout {
                             anchors {
@@ -1147,18 +1225,16 @@ Item {
                                 rightMargin: 16
                             }
 
-                            Text {
-                                text: s["scroll.invert_horizontal"]
-                                font {
-                                    family: uiState.fontFamily
-                                    pixelSize: 13
-                                }
-                                color: scrollPage.theme.textPrimary
+                            Column {
                                 Layout.fillWidth: true
+                                spacing: 3
+                                Text { text: s["scroll.invert_horizontal"]; font { family: uiState.fontFamily; pixelSize: 13 } color: scrollPage.theme.textPrimary }
+                                Text { text: s["settings.horizontal_help"] || "Reverse the thumb wheel."; font { family: uiState.fontFamily; pixelSize: 11 } color: scrollPage.theme.textSecondary }
                             }
 
                             Switch {
                                 id: hscrollSwitch
+                                Layout.preferredWidth: 56
                                 checked: backend.invertHScroll
                                 focusPolicy: Qt.StrongFocus
                                 Material.accent: scrollPage.theme.accent
@@ -1210,6 +1286,7 @@ Item {
 
                             Switch {
                                 id: ignoreTrackpadSwitch
+                                Layout.preferredWidth: 56
                                 checked: backend.ignoreTrackpad
                                 Material.accent: scrollPage.theme.accent
                                 Accessible.name: s["scroll.ignore_trackpad"]
@@ -1220,15 +1297,16 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 16 }
+            Item { width: 1; height: 16; visible: scrollPage.selectedSection === "device" && backend.hidFeaturesReady }
 
             // ── DPI note ──────────────────────────────────────────
             Rectangle {
+                visible: scrollPage.selectedSection === "device" && backend.hidFeaturesReady
                 width: parent.width - 72
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: noteRow.implicitHeight + 28
-                radius: Theme.radius
-                color: scrollPage.theme.bgCard
+                radius: 20
+                color: scrollPage.theme.bgElevated
                 border.width: 1
                 border.color: scrollPage.theme.border
 
@@ -1282,7 +1360,6 @@ Item {
                 startAtLoginSwitch.checked = backend.startAtLogin
                 startMinimizedSwitch.checked = backend.startMinimized
             }
-            checkUpdatesSwitch.checked = backend.checkForUpdates
             vscrollSwitch.checked = backend.invertVScroll
             hscrollSwitch.checked = backend.invertHScroll
             ignoreTrackpadSwitch.checked = backend.ignoreTrackpad

@@ -15,14 +15,17 @@ Rectangle {
 
     width: chipText.implicitWidth + 24
     height: 34
-    radius: 9
+    radius: 17
     activeFocusOnTab: true
 
     Accessible.role: Accessible.Button
     Accessible.name: actionLabel
+    Accessible.checkable: true
+    Accessible.checked: isCurrent
+    Accessible.onPressAction: chip.picked(actionId)
 
     color: isCurrent
-           ? theme.accent
+           ? theme.accentDim
            : chipMa.containsMouse
              ? theme.bgCardHover
              : theme.bgCard
@@ -40,7 +43,7 @@ Rectangle {
         anchors.centerIn: parent
         text: actionLabel
         font { family: uiState.fontFamily; pixelSize: 12 }
-        color: isCurrent ? theme.bgSidebar : theme.textPrimary
+        color: isCurrent ? theme.accent : theme.textPrimary
     }
 
     MouseArea {

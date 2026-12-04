@@ -350,6 +350,41 @@ Item {
     property string selectedButton: ""
     property string selectedButtonName: ""
     property string selectedActionId: ""
+    property string actionSearch: ""
+    onSelectedButtonChanged: actionSearch = ""
+    function searchable(value) {
+        var text = String(value || "").toLowerCase()
+        return text.normalize ? text.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : text
+    }
+    function actionMatches(action, category) {
+        var query = searchable(actionSearch.trim())
+        if (!query) return true
+        return searchable(lm.trAction(action.label)).indexOf(query) >= 0
+            || searchable(lm.trCategory(category || action.category || "")).indexOf(query) >= 0
+    }
+    readonly property bool gestureMatchesSearch: !actionSearch.trim()
+        || searchable(s["mouse.gesture_swipe"] || "Gesture Swipe").indexOf(searchable(actionSearch.trim())) >= 0
+    readonly property var filteredActions: {
+        var _language = lm.strings
+        var items = backend.allActions
+        var result = []
+        for (var i = 0; i < items.length; i++)
+            if (actionMatches(items[i], items[i].category)) result.push(items[i])
+        return result
+    }
+    readonly property var filteredActionCategories: {
+        var _language = lm.strings
+        var categories = backend.actionCategories
+        var result = []
+        for (var i = 0; i < categories.length; i++) {
+            var matching = []
+            for (var j = 0; j < categories[i].actions.length; j++)
+                if (actionMatches(categories[i].actions[j], categories[i].category))
+                    matching.push(categories[i].actions[j])
+            if (matching.length) result.push({category: categories[i].category, actions: matching})
+        }
+        return result
+    }
     readonly property string hscrollLeftActionId: selectedProfileMappingState.hscroll_left
                                              ? selectedProfileMappingState.hscroll_left.actionId
                                              : "none"
@@ -1456,6 +1491,47 @@ Item {
 
                             }
 
+                            Rectangle {
+                                width: parent.width
+                                height: 46
+                                radius: 14
+                                color: theme.bgElevated
+                                border.color: actionSearchField.activeFocus ? theme.accent : theme.border
+                                visible: selectedButton !== "" && !isGestureSwipeMode
+                                RowLayout {
+                                    anchors { fill: parent; leftMargin: 14; rightMargin: 10 }
+                                    spacing: 10
+                                    Text { text: "⌕"; color: theme.textSecondary; font.pixelSize: 20 }
+                                    TextField {
+                                        id: actionSearchField
+                                        objectName: "pulseActionSearch"
+                                        Layout.fillWidth: true
+                                        placeholderText: s["mouse.find_action_hint"] || "Type an action or category name"
+                                        Accessible.name: s["mouse.find_action"] || "Find an action"
+                                        text: mousePage.actionSearch
+                                        onTextEdited: mousePage.actionSearch = text
+                                        color: theme.textPrimary
+                                        placeholderTextColor: theme.textDim
+                                        font { family: uiState.fontFamily; pixelSize: 12 }
+                                        background: Item {}
+                                    }
+                                    ToolButton {
+                                        visible: mousePage.actionSearch.length > 0
+                                        text: "✕"
+                                        Accessible.name: s["mouse.clear"] || "Clear"
+                                        onClicked: { mousePage.actionSearch = ""; actionSearchField.forceActiveFocus() }
+                                    }
+                                }
+                            }
+                            Text {
+                                width: parent.width
+                                visible: actionSearch.length > 0 && filteredActions.length === 0
+                                         && !(isGestureSwipeEligible && backend.supportsGestureDirections && gestureMatchesSearch)
+                                text: s["mouse.no_actions_found"] || "No actions found. Try another search."
+                                color: theme.textSecondary
+                                font { family: uiState.fontFamily; pixelSize: 12 }
+                            }
+
                             // Horizontal scroll: left + right rows
                             Column {
                                 width: parent.width
@@ -1472,7 +1548,7 @@ Item {
                                 Flow {
                                     width: parent.width; spacing: 8
                                     Repeater {
-                                        model: backend.allActions
+                                        model: mousePage.filteredActions
                                         delegate: ActionChip {
                                             visible: modelData.id !== "activate_actions_ring"
                                             actionId: modelData.id
@@ -1506,7 +1582,7 @@ Item {
                                 Flow {
                                     width: parent.width; spacing: 8
                                     Repeater {
-                                        model: backend.allActions
+                                        model: mousePage.filteredActions
                                         delegate: ActionChip {
                                             visible: modelData.id !== "activate_actions_ring"
                                             actionId: modelData.id
@@ -1786,8 +1862,8 @@ Item {
                                 Column {
                                     width: parent.width
                                     spacing: 8
-                                    visible: isGestureSwipeEligible
-                                             && backend.supportsGestureDirections
+                                    visible: isGestureSwipeEligible && backend.supportsGestureDirections
+                                             && gestureMatchesSearch
 
                                     Text {
                                         text: s["mouse.gesture"] || "Gesture"
@@ -1812,7 +1888,7 @@ Item {
                                 }
 
                                 Repeater {
-                                    model: backend.actionCategories
+                                    model: mousePage.filteredActionCategories
 
                                     delegate: Column {
                                         width: parent.width

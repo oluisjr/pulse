@@ -1,10 +1,10 @@
-## Pulse 0.4 beta para Windows 11
+## Pulse 0.5 beta para Windows 11
 
-Baixe **Pulse-Setup-0.4.0-beta.exe** para instalar no usuário atual, sem solicitar administrador. Se uma versão anterior estiver aberta, encerre-a pelo ícone na bandeja antes de instalar.
+Baixe **Pulse-Setup-0.5.0-beta.exe** para instalar no usuário atual, sem solicitar administrador. Se uma versão anterior estiver aberta, encerre-a pelo ícone na bandeja antes de instalar. Seus perfis e configurações são preservados.
 
-O menu radial ganhou botões arredondados com efeito de vidro, animação de entrada e pastas configuráveis. É possível escolher ações diferentes para cada perfil. Um clique fora do menu fecha o painel e segue para o aplicativo por trás. O botão central fecha o menu ou retorna à pasta anterior.
+As configurações gerais agora ficam organizadas por Mouse, Aplicativo e Capturas, com explicações próximas aos controles. A busca por ações ajuda a encontrar funções pelo nome ou categoria ao configurar um botão. O painel de ajustes rápidos mostra quando um controle depende do mouse conectado.
 
-A pasta de captura inclui região, janela ativa e tela inteira. As ações de captura aguardam o menu desaparecer. A janela ativa captura a parte visível da janela em primeiro plano e copia a imagem para a área de transferência.
+Na página Menu radial, selecione uma das quatro posições na prévia para escolher sua ação ou editar uma pasta. O menu continua podendo ser compartilhado entre aplicativos ou configurado por perfil.
 
 O instalador é compilado no Windows e testado automaticamente; os comportamentos com o mouse físico, outros aplicativos e a política corporativa ainda precisam ser verificados no notebook. O 3D online continua experimental e depende do Sketchfab; se não carregar, use 2D ou abra o modelo no navegador.
 

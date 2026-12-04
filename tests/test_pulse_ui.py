@@ -44,6 +44,14 @@ def test_profile_panel_and_quick_controls_open():
         engine.load(QUrl.fromLocalFile(os.path.join(os.environ['PULSE_REPO'], 'ui', 'qml', 'Main.qml')))
         assert engine.rootObjects(), 'Main.qml failed to load'
         window = engine.rootObjects()[0]
+        def visual_children(item):
+            yield item
+            if hasattr(item, 'childItems'):
+                for child in item.childItems():
+                    yield from visual_children(child)
+        def click_item(item):
+            point = item.mapToScene(item.boundingRect().center()).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
         QTest.qWait(250)
         assert window.title() == 'Pulse'
         panel = window.findChild(QObject, 'profileSidebar')
@@ -54,33 +62,89 @@ def test_profile_panel_and_quick_controls_open():
         QTest.qWait(250)
         assert panel.property('width') == 64
         assert window.findChild(QObject, 'pulseOpen3D').property('visible')
+
+        # General settings are organized into focused categories.
+        window.openPage(1)
+        QTest.qWait(150)
+        general = window.findChild(QObject, 'pulseGeneralSettings')
+        assert general is not None, 'General settings failed to load'
+        assert window.findChild(QObject, 'pulseScrollDirectionSettings').property('visible')
+        assert not window.findChild(QObject, 'pulseAppearanceSettings').property('visible')
+        tab = next(item for item in visual_children(general) if item.objectName() == 'settingsTab_app')
+        click_item(tab)
+        QTest.qWait(50)
+        assert window.findChild(QObject, 'pulseAppearanceSettings').property('visible')
+        assert not window.findChild(QObject, 'pulseScrollDirectionSettings').property('visible')
+        general.setProperty('selectedSection', 'captures')
+        QTest.qWait(50)
+        assert window.findChild(QObject, 'pulseScreenshotSettings').property('visible')
+        assert not window.findChild(QObject, 'pulseAppearanceSettings').property('visible')
+
         window.openPage(3)
         QTest.qWait(250)
         settings = window.findChild(QObject, 'pulseRingSettings')
         assert settings is not None, 'Ring settings failed to load'
-        def visual_children(item):
-            yield item
-            if hasattr(item, 'childItems'):
-                for child in item.childItems():
-                    yield from visual_children(child)
+        # Selecting the left bubble reveals the existing screenshot folder.
+        dot = next(item for item in visual_children(settings) if item.objectName() == 'ringPosition_3')
+        click_item(dot)
+        QTest.qWait(50)
+        assert settings.property('selectedSlot') == 3
         folders = [item for item in visual_children(settings)
                    if item.objectName() == 'pulseRingFolderEditor']
         assert any(folder.property('visible') for folder in folders), 'Screenshot folder editor not visible'
         with patch('ui.backend.save_config'):
-            settings.rebuildSlots(0, {'type':'folder', 'label':'Trabalho',
-                                      'children':['copy','none','none','none']})
+            folder_name = next(item for item in visual_children(settings) if item.objectName() == 'ringFolderName')
+            folder_name.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key_A, Qt.ControlModifier)
+            for index, char in enumerate('ESTUDOS'):
+                QTest.keyClick(window, getattr(Qt, 'Key_' + char), Qt.ShiftModifier if index == 0 else Qt.NoModifier)
+            typed_name = folder_name.property('text')
+            # Moving to another position must save the edited name first.
+            click_item(next(item for item in visual_children(settings) if item.objectName() == 'ringPosition_0'))
+            QTest.qWait(50)
+            assert backend.actionsRingSlots[3]['label'] == typed_name and typed_name.lower() == 'estudos'
+        with patch('ui.backend.save_config'):
+            # The folder choice in the action selector creates an editable folder.
+            settings.selectAction(0)
+            assert backend.actionsRingSlots[0]['type'] == 'folder'
+            settings.rebuildChild(0, 0, 'copy')
             settings.rebuildChild(0, 1, 'paste')
             settings.renameFolder(0, 'Atalhos')
         assert backend.actionsRingSlots[0]['label'] == 'Atalhos'
         assert backend.actionsRingSlots[0]['children'][:2] == ['copy', 'paste']
+        with patch('ui.backend.save_config'):
+            scope = next(item for item in visual_children(settings) if item.objectName() == 'ringScopePerApp')
+            click_item(scope)
+            QTest.qWait(50)
+            assert not backend.actionsRingUseGlobal
+            assert window.findChild(QObject, 'ringProfileCombo').property('visible')
+
+        # Search by an unaccented Portuguese term filters the action picker.
+        window.openPage(0)
+        mouse = window.findChild(QObject, 'pulseMousePage')
+        mouse.setProperty('selectedButton', 'xbutton1')
+        mouse.setProperty('actionSearch', 'proxima')
+        QTest.qWait(50)
+        filtered = mouse.property('filteredActions').toVariant()
+        assert filtered and any('next' in action['id'] for action in filtered), filtered
+        mouse.setProperty('actionSearch', 'zzzzzz')
+        assert not mouse.property('filteredActions').toVariant()
+        mouse.setProperty('selectedButton', 'xbutton2')
+        assert mouse.property('actionSearch') == ''
         # The quick panel must open even when the main window is in the tray.
         window.hide()
         window.openQuickControls()
         QTest.qWait(100)
         quick = window.findChild(QObject, 'pulseQuickControls')
         assert quick is not None and quick.property('visible')
+        assert not quick.findChild(QObject, 'pulseQuickSmartShift').property('enabled')
         assert not window.property('visible')
-        quick.hide()
+        open_settings = quick.findChild(QObject, 'pulseQuickOpenSettings')
+        point = open_settings.mapToScene(open_settings.boundingRect().center()).toPoint()
+        QTest.mouseClick(quick, Qt.LeftButton, Qt.NoModifier, point)
+        QTest.qWait(50)
+        assert window.property('visible') and window.property('currentPage') == 1
+        assert not quick.property('visible')
         window.close()
     ''')
     with tempfile_directory() as directory:
