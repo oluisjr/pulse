@@ -31,7 +31,15 @@ jobs:
           tests/test_viewer_3d.py
           tests/test_radial_actions.py
           tests/test_pulse_ui.py
+          tests/test_app_catalog_refresh.py
           tests/test_backend.py::BackendDeviceLayoutTests::test_known_apps_include_paths_and_refresh_signal
+      - name: Probe the online 3D model
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu --enable-unsafe-swiftshader
+        run: python tests/probe_sketchfab.py
       - name: Build the Windows application
         run: pyinstaller Pulse.spec --noconfirm --clean
       - name: Create per-user installer
@@ -68,5 +76,13 @@ jobs:
           $installer = 'dist\Pulse-Setup-0.3.0-beta.exe'
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
           "$hash  Pulse-Setup-0.3.0-beta.exe" | Set-Content -Encoding ascii dist\pulse-checksums.txt
-          gh release create v0.3.0-beta $installer dist\pulse-checksums.txt --target "$env:GITHUB_SHA" --draft --prerelease --title 'Pulse 0.3 beta — Windows' --notes-file packaging\windows\release-notes.md
-          if ($LASTEXITCODE -ne 0) { throw "Release creation failed: $LASTEXITCODE" }
+          $draft = gh release view v0.3.0-beta --json isDraft --jq '.isDraft' 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if ($draft -ne 'true') { throw 'The beta release is already published; refusing to replace it' }
+            gh release upload v0.3.0-beta $installer dist\pulse-checksums.txt --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Release upload failed: $LASTEXITCODE" }
+            gh release edit v0.3.0-beta --target "$env:GITHUB_SHA" --notes-file packaging\windows\release-notes.md
+          } else {
+            gh release create v0.3.0-beta $installer dist\pulse-checksums.txt --target "$env:GITHUB_SHA" --draft --prerelease --title 'Pulse 0.3 beta — Windows' --notes-file packaging\windows\release-notes.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Release preparation failed: $LASTEXITCODE" }

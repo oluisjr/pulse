@@ -865,8 +865,15 @@ def _build_catalog():
 def get_app_catalog(refresh: bool = False):
     global _CATALOG_CACHE
     with _CATALOG_LOCK:
+        if not refresh and _CATALOG_CACHE is not None:
+            return [dict(entry) for entry in _CATALOG_CACHE]
+    # Registry and filesystem discovery can take seconds on managed machines.
+    # Do not hold the cache lock while scanning: readers can use the previous
+    # snapshot while a background refresh is in progress.
+    updated = _build_catalog()
+    with _CATALOG_LOCK:
         if refresh or _CATALOG_CACHE is None:
-            _CATALOG_CACHE = _build_catalog()
+            _CATALOG_CACHE = updated
         return [dict(entry) for entry in _CATALOG_CACHE]
 
 
