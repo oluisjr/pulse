@@ -19,11 +19,21 @@ Item {
         catch (e) { return false }
     }
 
+    // The official viewer needs browser storage for its embedded frame.
+    // A named profile also gives it a writable cache in the current user's account.
+    WebEngineProfile {
+        id: viewerProfile
+        storageName: "Pulse3D"
+        persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
+    }
+
     WebEngineView {
         id: web
         anchors.fill: parent
         url: viewer3dUrl
+        profile: viewerProfile
         backgroundColor: "#101928"
+        settings.localStorageEnabled: true
         settings.localContentCanAccessRemoteUrls: true
         settings.localContentCanAccessFileUrls: false
         settings.javascriptCanOpenWindows: false

@@ -17,6 +17,7 @@ Item {
                                              || deleteDialog.visible
                                              || keyCaptureDialog.visible
     property string pendingDeleteProfile: ""
+    property bool profilesCollapsed: false
     // Reactive i18n shortcut — all s["key"] bindings update on lm.languageChanged
     property var s: lm.strings
 
@@ -150,7 +151,7 @@ Item {
 
     function isPreferredAppLabel(label) {
         var preferred = [
-            "Google Chrome", "Safari", "Arc", "Firefox", "Visual Studio Code",
+            "Microsoft Edge", "Google Chrome", "Safari", "Arc", "Firefox", "Visual Studio Code",
             "Cursor", "Terminal", "iTerm2", "Warp", "Finder", "Figma",
             "Slack", "Discord", "Spotify", "Notion", "Preview", "Calendar",
             "Messages", "Music", "App Store", "System Settings"
@@ -160,7 +161,7 @@ Item {
 
     function preferredAppRank(label) {
         var preferred = [
-            "Google Chrome", "Safari", "Arc", "Firefox", "Visual Studio Code",
+            "Microsoft Edge", "Google Chrome", "Safari", "Arc", "Firefox", "Visual Studio Code",
             "Cursor", "Terminal", "iTerm2", "Warp", "Finder", "Figma",
             "Slack", "Discord", "Spotify", "Notion", "Preview", "Calendar",
             "Messages", "Music", "App Store", "System Settings"
@@ -328,16 +329,23 @@ Item {
             // Auto-select when engine switches profile
             selectProfile(backend.activeProfile)
         }
+        function onKnownAppsChanged() {
+            refreshSuggestedApps()
+            refreshAppSearch()
+            syncSelectedKnownApp()
+            if (addAppDialog.visible) addAppDialog.ensureSelection()
+        }
     }
 
     // ── Button / hotspot state ────────────────────────────────
     property bool radialVisible: false
     property bool model3dMode: true
     property point model3dHit: Qt.point(0, 0)
-    readonly property bool supportsModel3d: viewer3dAvailable && backend.mouseConnected
+    readonly property bool compatibleModel3d: backend.mouseConnected
         && (backend.connectedDeviceKey === "mx_master_3s"
             || backend.effectiveDeviceLayoutKey === "mx_master_3s"
             || backend.deviceDisplayName.toLowerCase().indexOf("mx master 3s") !== -1)
+    readonly property bool supportsModel3d: compatibleModel3d && viewer3dAvailable
     readonly property bool model3dActive: supportsModel3d && model3dMode
     property string selectedButton: ""
     property string selectedButtonName: ""
@@ -559,10 +567,13 @@ Item {
         // ══════════════════════════════════════════════════════
         Rectangle {
             id: leftPanel
-            width: 248
+            objectName: "profileSidebar"
+            width: profilesCollapsed ? 64 : 224
             height: parent.height
+            clip: true
             color: theme.bgCard
             border.width: 1; border.color: theme.border
+            Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
             Column {
                 anchors.fill: parent
@@ -573,6 +584,7 @@ Item {
                     width: parent.width; height: 52
 
                     Text {
+                        visible: !profilesCollapsed
                         anchors {
                             left: parent.left; leftMargin: 16
                             verticalCenter: parent.verticalCenter
@@ -580,6 +592,18 @@ Item {
                                 text: s["mouse.profiles"]
                                 font { family: uiState.fontFamily; pixelSize: 14; bold: true }
                                 color: theme.textPrimary
+                    }
+                    Rectangle {
+                        objectName: "profileSidebarToggle"
+                        anchors.right: parent.right; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 36; height: 36; radius: 12
+                        color: collapseMouse.containsMouse ? theme.bgCardHover : "transparent"
+                        Accessible.role: Accessible.Button
+                        Accessible.name: profilesCollapsed ? "Expandir perfis" : "Recolher perfis"
+                        Accessible.onPressAction: profilesCollapsed = !profilesCollapsed
+                        Text { anchors.centerIn: parent; text: profilesCollapsed ? "›" : "‹"; font.pixelSize: 24; color: theme.textSecondary }
+                        MouseArea { id: collapseMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: profilesCollapsed = !profilesCollapsed }
                     }
                 }
 
@@ -605,6 +629,7 @@ Item {
                         Behavior on color { ColorAnimation { duration: 120 } }
 
                         Row {
+                            visible: !profilesCollapsed
                             anchors {
                                 fill: parent
                                 leftMargin: 6; rightMargin: 10
@@ -668,6 +693,27 @@ Item {
                             }
                         }
 
+                        Rectangle {
+                            visible: profilesCollapsed
+                            width: 34; height: 34; radius: 12
+                            anchors.centerIn: parent
+                            color: selectedProfile === modelData.name ? theme.accentDim : theme.bgSubtle
+                            Image {
+                                anchors.fill: parent; anchors.margins: 5
+                                fillMode: Image.PreserveAspectFit
+                                source: modelData.appIcons && modelData.appIcons.length ? modelData.appIcons[0] : ""
+                                visible: source !== ""
+                                asynchronous: true
+                            }
+                            Text {
+                                anchors.centerIn: parent
+                                visible: !modelData.appIcons || !modelData.appIcons.length || !modelData.appIcons[0]
+                                text: modelData.name === "default" ? "⌂" : String(modelData.label || "?").slice(0, 1).toUpperCase()
+                                font { family: uiState.fontFamily; pixelSize: 14; bold: true }
+                                color: theme.accent
+                            }
+                        }
+
                         MouseArea {
                             id: profItemMa
                             anchors.fill: parent
@@ -684,7 +730,7 @@ Item {
                 Item {
                     id: addProfileSection
                     width: parent.width
-                    height: 88
+                    height: profilesCollapsed ? 64 : 88
 
                     Rectangle {
                         anchors {
@@ -701,7 +747,7 @@ Item {
 
                         Row {
                             anchors.fill: parent
-                            anchors.leftMargin: 12
+                            anchors.leftMargin: profilesCollapsed ? 8 : 12
                             anchors.rightMargin: 12
                             spacing: 10
 
@@ -721,6 +767,7 @@ Item {
                             }
 
                             Column {
+                                visible: !profilesCollapsed
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 2
 
@@ -1198,12 +1245,19 @@ Item {
                         }
                         Rectangle {
                             z: 25
-                            visible: supportsModel3d && !model3dMode
+                            objectName: "pulseOpen3D"
+                            visible: compatibleModel3d && !model3dActive
                             anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 12
-                            width: 126; height: 36; radius: 8
+                            width: 168; height: 36; radius: 10
                             color: theme.bgCard; border.color: theme.border
-                            Text { anchors.centerIn: parent; text: "Abrir modelo 3D"; font.pixelSize: 11; color: theme.textPrimary }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { model3dMode = true; radialVisible = false } }
+                            Text { anchors.centerIn: parent; text: viewer3dAvailable ? "Abrir modelo 3D" : "3D indisponível ⓘ"; font.pixelSize: 11; color: theme.textPrimary }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (viewer3dAvailable) { model3dMode = true; radialVisible = false }
+                                    else backend.statusMessage("O visualizador 3D não está disponível nesta instalação. Use a versão mais recente do Pulse.")
+                                }
+                            }
                         }
 
                         // The same quick actions work with either the 2D image
@@ -2101,76 +2155,6 @@ Item {
                             }
 
                             Item { width: 1; height: 8 }
-                        }
-                    }
-
-                    // ── Device info share card (always visible when connected)
-                    Rectangle {
-                        visible: backend.mouseConnected
-                        width: parent.width - 56
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        height: shareDevRow.implicitHeight + 24
-                        radius: 14
-                        color: theme.bgCard
-                        border.width: 1
-                        border.color: theme.border
-
-                        Row {
-                            id: shareDevRow
-                            anchors.centerIn: parent
-                            spacing: 10
-
-                            Text {
-                                text: s["mouse.share_device_details"] || "Help us support your mouse"
-                                font { family: uiState.fontFamily; pixelSize: 12 }
-                                color: theme.textSecondary
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-
-                            Rectangle {
-                                width: shareDevBtnRow.implicitWidth + 20
-                                height: 30; radius: 10
-                                color: shareDevBtnMa.containsMouse
-                                       ? Qt.rgba(0, 0.83, 0.67, 0.22)
-                                       : Qt.rgba(0, 0.83, 0.67, 0.12)
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                Row {
-                                    id: shareDevBtnRow
-                                    anchors.centerIn: parent
-                                    spacing: 6
-
-                                    Text {
-                                        text: "\uD83D\uDCCB"
-                                        font.pixelSize: 13
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                    Text {
-                                        text: s["mouse.copy_device_info"] || "Copy device info"
-                                        font { family: uiState.fontFamily; pixelSize: 11; bold: true }
-                                        color: theme.accent
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: shareDevBtnMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        var info = backend.dumpDeviceInfo()
-                                        if (info) {
-                                            backend.copyToClipboard(info)
-                                            backend.statusMessage(
-                                                s["mouse.device_info_copied"] || "Device info copied to clipboard -- paste it into a GitHub issue!")
-                                        } else {
-                                            backend.statusMessage(
-                                                s["mouse.no_device_connected"] || "No device connected")
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
 

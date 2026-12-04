@@ -1,0 +1,72 @@
+name: Build Pulse Windows beta
+
+on:
+  push:
+    branches: [pulse-0.3-beta]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pulse-windows-beta
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: python -m pip install "PySide6==6.12.1" "pyinstaller>=6.12" hidapi Pillow pytest
+      - name: Run focused tests on Windows
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: >-
+          python -m pytest -q
+          tests/test_viewer_3d.py
+          tests/test_radial_actions.py
+          tests/test_pulse_ui.py
+          tests/test_backend.py::BackendDeviceLayoutTests::test_known_apps_include_paths_and_refresh_signal
+      - name: Build the Windows application
+        run: pyinstaller Pulse.spec --noconfirm --clean
+      - name: Create per-user installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { throw 'Inno Setup 6 was not found' }
+          & $compiler packaging\windows\Pulse.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
+      - name: Install and verify the packaged WebEngine
+        shell: pwsh
+        env:
+          QT_QUICK_BACKEND: software
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'PulseSmoke'
+          $installer = Resolve-Path 'dist\Pulse-Setup-0.3.0-beta.exe'
+          $install = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$installDir") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer failed: $($install.ExitCode)" }
+          $executable = Join-Path $installDir 'Pulse.exe'
+          if (!(Test-Path $executable)) { throw 'Installed Pulse.exe is missing' }
+          $report = Join-Path $env:RUNNER_TEMP 'pulse-self-test.json'
+          $test = Start-Process -FilePath $executable -ArgumentList @('--pulse-self-test', $report) -PassThru
+          if (!$test.WaitForExit(90000)) { $test.Kill(); throw 'Packaged WebEngine self-test timed out' }
+          if (Test-Path $report) { Get-Content $report }
+          if ($test.ExitCode -ne 0 -or !(Test-Path $report)) { throw "Packaged WebEngine self-test failed: $($test.ExitCode)" }
+          $result = Get-Content $report | ConvertFrom-Json
+          if (!$result.webengine_import -or !$result.webengine_qml) { throw 'WebEngine is unavailable in the installer' }
+      - name: Publish release draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $installer = 'dist\Pulse-Setup-0.3.0-beta.exe'
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          "$hash  Pulse-Setup-0.3.0-beta.exe" | Set-Content -Encoding ascii dist\pulse-checksums.txt
+          gh release create v0.3.0-beta $installer dist\pulse-checksums.txt --target "$env:GITHUB_SHA" --draft --prerelease --title 'Pulse 0.3 beta — Windows' --notes-file packaging\windows\release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw "Release creation failed: $LASTEXITCODE" }

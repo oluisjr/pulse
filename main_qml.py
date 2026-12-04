@@ -48,8 +48,8 @@ os.environ["QT_QUICK_CONTROLS_MATERIAL_ACCENT"] = "#00d4aa"
 _t1 = _time.perf_counter()
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QFileIconProvider, QMessageBox
 from PySide6.QtGui import QAction, QColor, QGuiApplication, QIcon, QPainter, QPixmap, QWindow
-from PySide6.QtCore import QObject, Property, QCoreApplication, QRectF, Qt, QUrl, Signal, QFileInfo, QEvent, QTimer
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtCore import QObject, Property, QCoreApplication, QMetaObject, QRectF, Qt, QUrl, Signal, QFileInfo, QEvent, QTimer
+from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket, QAbstractSocket
@@ -1097,6 +1097,34 @@ def _schedule_tray_minimized_notice(tray, locale_mgr) -> None:
     QTimer.singleShot(400, _tray_minimized_notice)
 
 
+def _run_packaged_self_test(report_path):
+    """Check the packaged WebEngine QML plugin without touching mouse settings."""
+    import json
+
+    report = {"webengine_import": _WEB_ENGINE_AVAILABLE, "webengine_qml": False}
+    app = None
+    try:
+        if _WEB_ENGINE_AVAILABLE:
+            app = QApplication([sys.argv[0], "-platform", "offscreen"])
+            engine = QQmlEngine()
+            component = QQmlComponent(engine)
+            component.setData(
+                b'import QtQuick\nimport QtWebEngine\nWebEngineView { width: 64; height: 64; url: "about:blank" }',
+                QUrl("file:///pulse-self-test.qml"),
+            )
+            view = component.create()
+            report["webengine_qml"] = view is not None
+            report["errors"] = [error.toString() for error in component.errors()]
+            if view is not None:
+                view.deleteLater()
+            app.processEvents()
+    except Exception as exc:
+        report["errors"] = [str(exc)]
+    with open(report_path, "w", encoding="utf-8") as output:
+        json.dump(report, output, ensure_ascii=False)
+    return 0 if report["webengine_import"] and report["webengine_qml"] else 1
+
+
 def main():
     # Re-exec through a `Mouser`-named symlink BEFORE anything Qt or
     # AppKit related runs. Necessary because macOS reads the Dock label /
@@ -1108,6 +1136,8 @@ def main():
 
     _print_startup_times()
     _t5 = _time.perf_counter()
+    if len(sys.argv) == 3 and sys.argv[1] == "--pulse-self-test":
+        raise SystemExit(_run_packaged_self_test(sys.argv[2]))
     if len(sys.argv) >= 3 and sys.argv[1] == "--mouser-apply-update":
         from core.update_installer import apply_windows_update_from_state
 
@@ -1339,6 +1369,11 @@ def main():
     open_action = QAction(locale_mgr.tr("tray.open_settings"), tray_menu)
     open_action.triggered.connect(show_main_window)
     tray_menu.addAction(open_action)
+
+    quick_action = QAction("Configurações rápidas", tray_menu)
+    quick_action.triggered.connect(
+        lambda: QMetaObject.invokeMethod(root_window, "openQuickControls", Qt.QueuedConnection))
+    tray_menu.addAction(quick_action)
 
     toggle_action = QAction(locale_mgr.tr("tray.disable_remapping"), tray_menu)
 

@@ -39,23 +39,6 @@ Item {
         return result
     }
 
-    Rectangle {
-        anchors.centerIn: parent
-        width: 172; height: 172; radius: width / 2
-        color: ring.theme.bgElevated
-        border.width: 1
-        border.color: ring.theme.accent
-    }
-    Text {
-        anchors.centerIn: parent
-        width: 102
-        text: ring.labels["radial.title"]
-        color: ring.theme.textSecondary
-        font.pixelSize: 11
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WordWrap
-    }
-
     Repeater {
         model: ring.options
         delegate: Rectangle {
@@ -70,6 +53,8 @@ Item {
             border.width: 1
             border.color: bubble.activeFocus || bubbleMouse.containsMouse
                           ? ring.theme.accent : ring.theme.border
+            scale: bubbleMouse.containsMouse || bubble.activeFocus ? 1.08 : 1.0
+            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
             focus: false
             activeFocusOnTab: true
             Accessible.role: Accessible.Button

@@ -12,9 +12,7 @@ ApplicationWindow {
     minimumWidth: 920
     minimumHeight: 620
     readonly property string versionLabel: "v" + appVersion
-    title: backend.mouseConnected
-           ? "Pulse " + versionLabel + " — " + backend.deviceDisplayName
-           : "Pulse " + versionLabel
+    title: "Pulse"
 
     property string appearanceMode: uiState.appearanceMode
     readonly property bool darkMode: appearanceMode === "dark"
@@ -66,268 +64,90 @@ ApplicationWindow {
     Material.background: theme.bg
     Material.foreground: theme.textPrimary
 
-    RowLayout {
+    function openQuickControls() {
+        quickWindow.show()
+        quickWindow.raise()
+        quickWindow.requestActivate()
+    }
+
+    QuickControls {
+        id: quickWindow
+        theme: root.theme
+        onOpenFullSettings: {
+            quickWindow.hide()
+            root.show()
+            root.raise()
+            root.requestActivate()
+            root.openPage(1)
+        }
+    }
+
+    ColumnLayout {
         anchors.fill: parent
         spacing: 0
-
-        Rectangle {
-            id: sidebar
-            Layout.preferredWidth: root.width >= 1200 ? 190 : 72
-            Layout.fillHeight: true
-            color: root.theme.bgSidebar
-
-            Item {
-                anchors {
-                    fill: parent
-                    topMargin: 20
-                    bottomMargin: 16
-                }
-
-                Column {
-                    anchors {
-                        top: parent.top
-                        left: parent.left
-                        right: parent.right
-                    }
-                    spacing: 6
-
-                    Row {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: 8
-                        Image {
-                            width: 44; height: 44
-                            source: "../../images/icons/pulse-mark.svg"
-                            fillMode: Image.PreserveAspectFit
-                            Accessible.role: Accessible.StaticText
-                            Accessible.name: "Pulse"
-                        }
-                        Text {
-                            visible: sidebar.width > 100
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "pulse"
-                            font { family: uiState.fontFamily; pixelSize: 25; bold: true }
-                            color: root.theme.textPrimary
-                        }
-                    }
-
-                    Item { width: 1; height: 18 }
-
-                    Repeater {
-                        model: root.navModel
-
-                        delegate: FocusScope {
-                            id: navItem
-                            width: sidebar.width
-                            height: 56
-                            activeFocusOnTab: true
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: lm.strings[modelData.tipKey] || modelData.tipKey
-                            Accessible.description: "Open " + (lm.strings[modelData.tipKey] || modelData.tipKey)
-
-                            Keys.onReturnPressed: root.openPage(modelData.page)
-                            Keys.onEnterPressed: root.openPage(modelData.page)
-                            Keys.onSpacePressed: root.openPage(modelData.page)
-
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: sidebar.width > 100 ? sidebar.width - 20 : 46
-                                height: 46
-                                radius: 14
-                                color: root.currentPage === modelData.page
-                                       ? Qt.rgba(0, 0.83, 0.67, root.darkMode ? 0.14 : 0.16)
-                                       : navMouse.containsMouse || navItem.activeFocus
-                                         ? Qt.rgba(1, 1, 1, root.darkMode ? 0.06 : 0.22)
-                                         : "transparent"
-
-                                border.width: navItem.activeFocus ? 1 : 0
-                                border.color: root.theme.accent
-
-                                Behavior on color { ColorAnimation { duration: 150 } }
-
-                                AppIcon {
-                                    id: navIcon
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    x: sidebar.width > 100 ? 15 : (parent.width - width) / 2
-                                    width: 22
-                                    height: 22
-                                    name: modelData.icon
-                                    iconColor: root.currentPage === modelData.page
-                                               ? root.theme.accent
-                                               : navMouse.containsMouse || navItem.activeFocus
-                                                 ? root.theme.textPrimary
-                                                 : root.theme.textSecondary
-                                }
-                                Text {
-                                    visible: sidebar.width > 100
-                                    anchors.left: navIcon.right; anchors.leftMargin: 12
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: lm.strings[modelData.tipKey] || modelData.tipKey
-                                    font { family: uiState.fontFamily; pixelSize: 13; bold: root.currentPage === modelData.page }
-                                    color: root.currentPage === modelData.page ? root.theme.accent : root.theme.textPrimary
-                                }
-                            }
-
-                            Rectangle {
-                                width: 3
-                                height: 24
-                                radius: 2
-                                color: root.theme.accent
-                                anchors {
-                                    left: parent.left
-                                    verticalCenter: parent.verticalCenter
-                                }
-                                visible: root.currentPage === modelData.page
-                            }
-
-                            MouseArea {
-                                id: navMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.openPage(modelData.page)
-                                onContainsMouseChanged: {
-                                    if (containsMouse) {
-                                        var p = navItem.mapToItem(overlayLayer, navItem.width, navItem.height / 2)
-                                        root.hoveredNavItem = navItem
-                                        root.hoveredNavTipKey = modelData.tipKey
-                                        root.hoveredNavText = lm.strings[modelData.tipKey] || modelData.tipKey
-                                        root.hoveredNavCenterX = p.x
-                                        root.hoveredNavCenterY = p.y
-                                    } else if (root.hoveredNavItem === navItem) {
-                                        root.hoveredNavItem = null
-                                        root.hoveredNavTipKey = ""
-                                        root.hoveredNavText = ""
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                FocusScope {
-                    id: aboutButton
-                    anchors {
-                        bottom: parent.bottom
-                        horizontalCenter: parent.horizontalCenter
-                    }
-                    width: sidebar.width
-                    height: 56
-                    activeFocusOnTab: true
-
-                    Accessible.role: Accessible.Button
-                    Accessible.name: lm.strings["nav.about"] || "About"
-                    Accessible.description: "Open " + (lm.strings["nav.about"] || "About")
-
-                    Keys.onReturnPressed: aboutDialog.open()
-                    Keys.onEnterPressed: aboutDialog.open()
-                    Keys.onSpacePressed: aboutDialog.open()
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 46
-                        height: 46
-                        radius: 14
-                        color: aboutMouse.containsMouse || aboutButton.activeFocus || aboutDialog.visible
-                               ? Qt.rgba(1, 1, 1, root.darkMode ? 0.06 : 0.22)
-                               : "transparent"
-
-                        border.width: aboutButton.activeFocus ? 1 : 0
-                        border.color: root.theme.accent
-
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        AppIcon {
-                            anchors.centerIn: parent
-                            width: 20
-                            height: 20
-                            name: "info"
-                            iconColor: aboutMouse.containsMouse || aboutButton.activeFocus || aboutDialog.visible
-                                       ? root.theme.textPrimary
-                                       : root.theme.textSecondary
-                        }
-                    }
-
-                    MouseArea {
-                        id: aboutMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: aboutDialog.open()
-                        onContainsMouseChanged: {
-                            if (containsMouse) {
-                                var p = aboutButton.mapToItem(overlayLayer, aboutButton.width, aboutButton.height / 2)
-                                root.hoveredNavItem = aboutButton
-                                root.hoveredNavTipKey = "nav.about"
-                                root.hoveredNavText = lm.strings["nav.about"] || "About"
-                                root.hoveredNavCenterX = p.x
-                                root.hoveredNavCenterY = p.y
-                            } else if (root.hoveredNavItem === aboutButton) {
-                                root.hoveredNavItem = null
-                                root.hoveredNavTipKey = ""
-                                root.hoveredNavText = ""
-                            }
-                        }
-                    }
-                }
-            }
-        }
 
         StackLayout {
             id: contentStack
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: root.currentPage
-
-            MousePage {
-                id: mousePageView
-            }
-            Loader {
-                active: root.currentPage === 1 || item
-                source: "ScrollPage.qml"
-            }
-            Loader {
-                active: (root.currentPage === 2 || item) && backend.hapticSupported
-                source: "HapticPage.qml"
-            }
-            Loader {
-                active: (root.currentPage === 3 || item) && backend.actionsRingActive
-                source: "ActionsRingConfig.qml"
-            }
+            MousePage { id: mousePageView }
+            Loader { active: root.currentPage === 1 || item; source: "ScrollPage.qml" }
+            Loader { active: (root.currentPage === 2 || item) && backend.hapticSupported; source: "HapticPage.qml" }
+            Loader { active: (root.currentPage === 3 || item) && backend.actionsRingActive; source: "ActionsRingConfig.qml" }
         }
-    }
 
-    Item {
-        id: overlayLayer
-        anchors.fill: parent
-        z: 999
-
-        Rectangle {
-            id: navTooltip
-            x: root.hoveredNavCenterX + 10
-            y: Math.max(8, Math.min(root.height - height - 8, root.hoveredNavCenterY - height / 2))
-            visible: root.hoveredNavItem !== null && sidebar.width <= 100
-            opacity: visible ? 1 : 0
-            radius: 10
-            color: root.theme.tooltipBg
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, root.darkMode ? 0.06 : 0.12)
-            width: navTooltipText.implicitWidth + 22
-            height: navTooltipText.implicitHeight + 14
-
-            Behavior on opacity { NumberAnimation { duration: 120 } }
-
-            Text {
-                id: navTooltipText
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 82
+            Rectangle {
                 anchors.centerIn: parent
-                text: root.hoveredNavTipKey
-                      ? (lm.strings[root.hoveredNavTipKey] || root.hoveredNavTipKey)
-                      : root.hoveredNavText
-                font {
-                    family: uiState.fontFamily
-                    pixelSize: 12
+                width: Math.min(parent.width - 32, dockRow.implicitWidth + 28)
+                height: 62
+                radius: 24
+                color: root.darkMode ? Qt.rgba(0.13, 0.19, 0.25, 0.90) : Qt.rgba(0.91, 0.95, 0.98, 0.94)
+                border.width: 1
+                border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.9)
+                Rectangle {
+                    anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.topMargin: 1; width: parent.width - 44; height: 1
+                    color: Qt.rgba(1, 1, 1, root.darkMode ? 0.13 : 0.9)
                 }
-                color: root.theme.tooltipText
+                Row {
+                    id: dockRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Image { width: 36; height: 36; anchors.verticalCenter: parent.verticalCenter; source: "../../images/icons/pulse-mark.svg"; fillMode: Image.PreserveAspectFit }
+                    Item { width: 8; height: 1 }
+                    Repeater {
+                        model: root.navModel
+                        delegate: Rectangle {
+                            id: dockItem
+                            required property var modelData
+                            width: dockText.implicitWidth + 54
+                            height: 46; radius: 16
+                            color: root.currentPage === modelData.page ? root.theme.accentDim : dockMouse.containsMouse ? Qt.rgba(1, 1, 1, root.darkMode ? 0.08 : 0.5) : "transparent"
+                            Accessible.role: Accessible.Button
+                            Accessible.name: lm.strings[modelData.tipKey] || modelData.tipKey
+                            Accessible.onPressAction: root.openPage(modelData.page)
+                            Row {
+                                anchors.centerIn: parent; spacing: 8
+                                AppIcon { width: 20; height: 20; name: dockItem.modelData.icon; iconColor: root.currentPage === dockItem.modelData.page ? root.theme.accent : root.theme.textSecondary }
+                                Text {
+                                    id: dockText
+                                    text: lm.strings[dockItem.modelData.tipKey] || dockItem.modelData.tipKey
+                                    color: root.currentPage === dockItem.modelData.page ? root.theme.accent : root.theme.textPrimary
+                                    font { family: uiState.fontFamily; pixelSize: 12; bold: root.currentPage === dockItem.modelData.page }
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+                            MouseArea { id: dockMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.openPage(dockItem.modelData.page) }
+                        }
+                    }
+                    Rectangle { width: 1; height: 28; anchors.verticalCenter: parent.verticalCenter; color: root.theme.border }
+                    ToolButton { text: "⚡"; Accessible.name: "Configurações rápidas"; ToolTip.text: "Configurações rápidas"; ToolTip.visible: hovered; onClicked: root.openQuickControls() }
+                    ToolButton { text: "ⓘ"; Accessible.name: "Sobre o Pulse"; ToolTip.text: "Sobre o Pulse"; ToolTip.visible: hovered; onClicked: aboutDialog.open() }
+                }
             }
         }
     }
@@ -339,7 +159,7 @@ ApplicationWindow {
         focus: true
         title: ""
         width: 500
-        height: 430
+        height: 500
         x: Math.round((parent.width - width) / 2)
         y: Math.round((parent.height - height) / 2)
         padding: 0
@@ -390,7 +210,7 @@ ApplicationWindow {
                         spacing: 3
 
                         Text {
-                            text: lm.strings["about.title"] || "About Mouser"
+                            text: lm.strings["about.title"] || "About Pulse"
                             font { family: uiState.fontFamily; pixelSize: 17; bold: true }
                             color: theme.textPrimary
                         }
@@ -499,6 +319,16 @@ ApplicationWindow {
                             font { family: root.monoFontFamily; pixelSize: 12 }
                             color: root.theme.textSecondary
                         }
+                    }
+                }
+
+                Button {
+                    width: parent.width
+                    text: "Copiar diagnóstico do dispositivo"
+                    enabled: backend.mouseConnected
+                    onClicked: {
+                        var info = backend.dumpDeviceInfo()
+                        if (info) { backend.copyToClipboard(info); backend.statusMessage("Diagnóstico copiado") }
                     }
                 }
 

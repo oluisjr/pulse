@@ -248,6 +248,7 @@ class Backend(QObject):
     hapticChanged = Signal()
     forceSensingChanged = Signal()
     knownAppsChanged = Signal()
+    knownAppsLoadingChanged = Signal()
     updateAvailable = Signal(str, str)
     updateInstallChanged = Signal()
     superKeyHeldChanged = Signal()
@@ -268,6 +269,7 @@ class Backend(QObject):
     _showRingRequest = Signal(list, bool)
     _hideRingRequest = Signal()
     _superKeyHeldRequest = Signal(bool)
+    _knownAppsReady = Signal(object, str)
 
     def __init__(self, engine=None, parent=None, root_dir=None):
         super().__init__(parent)
@@ -332,6 +334,9 @@ class Backend(QObject):
         self._buttons_cache: list | None = None
         self._profiles_cache: list | None = None
         self._known_apps_cache: list | None = None
+        self._known_apps_result = None
+        self._known_apps_loading = False
+        self._known_apps_last_refresh = 0.0
         self._action_categories_cache: list | None = None
         self._all_actions_cache: list | None = None
 
@@ -366,6 +371,7 @@ class Backend(QObject):
             self._handleHideRing, Qt.QueuedConnection)
         self._superKeyHeldRequest.connect(
             self._handleSuperKeyHeld, Qt.QueuedConnection)
+        self._knownAppsReady.connect(self._handleKnownAppsReady, Qt.QueuedConnection)
 
         # Safety net: never leave the shortcut-recording keyboard hook
         # installed if the app quits while the capture dialog is open.
@@ -1091,14 +1097,24 @@ class Backend(QObject):
     def _compute_profiles(self):
         result = []
         active = self._cfg.get("active_profile", "default")
+        # Never wait for the OS application scan while painting the profile list.
+        # Its result is populated asynchronously; labels remain useful meanwhile.
+        known = {}
+        for entry in self._known_apps_result or []:
+            for alias in [entry.get("id", ""), entry.get("path", ""), *entry.get("aliases", [])]:
+                if alias:
+                    known[str(alias).casefold()] = entry
         for pname, pdata in self._cfg.get("profiles", {}).items():
             apps = pdata.get("apps", [])
+            found = [known.get(str(ex).casefold()) for ex in apps]
             result.append({
                 "name": pname,
                 "label": pdata.get("label", pname),
                 "apps": apps,
-                "appIcons": [get_icon_for_exe(ex) for ex in apps],
-                "displayApps": [app_catalog.get_app_label(ex) for ex in apps],
+                "appIcons": [entry.get("iconSource", "") if entry else "" for entry in found],
+                "displayApps": [entry.get("label", ex) if entry else
+                                (pdata.get("label", ex) if len(apps) == 1 else ex)
+                                for ex, entry in zip(apps, found)],
                 "isActive": pname == active,
             })
         return result
@@ -1112,12 +1128,18 @@ class Backend(QObject):
         memoization target of the five.
         """
         if self._known_apps_cache is None:
-            self._known_apps_cache = self._compute_known_apps()
+            if self._known_apps_result is None:
+                self._request_known_apps(False)
+            self._known_apps_cache = list(self._known_apps_result or [])
         return self._known_apps_cache
 
-    def _compute_known_apps(self):
+    @Property(bool, notify=knownAppsLoadingChanged)
+    def knownAppsLoading(self):
+        return self._known_apps_loading
+
+    def _compute_known_apps(self, refresh=False):
         result = []
-        for entry in app_catalog.get_app_catalog():
+        for entry in app_catalog.get_app_catalog(refresh=refresh):
             icon = get_icon_for_exe(entry.get("path", ""))
             result.append({
                 "id": entry["id"],
@@ -1127,6 +1149,37 @@ class Backend(QObject):
                 "iconSource": icon,
             })
         return result
+
+    def _request_known_apps(self, refresh):
+        if self._known_apps_loading:
+            return
+        # Opening the picker repeatedly must not keep scanning the registry.
+        if refresh and self._known_apps_result is not None and time.monotonic() - self._known_apps_last_refresh < 120:
+            return
+        self._known_apps_loading = True
+        self.knownAppsLoadingChanged.emit()
+
+        def scan():
+            try:
+                entries = self._compute_known_apps(refresh=refresh)
+            except Exception as exc:
+                self._knownAppsReady.emit(None, str(exc))
+            else:
+                self._knownAppsReady.emit(entries, "")
+
+        threading.Thread(target=scan, name="PulseAppCatalog", daemon=True).start()
+
+    @Slot(object, str)
+    def _handleKnownAppsReady(self, entries, error):
+        self._known_apps_loading = False
+        if entries is not None:
+            self._known_apps_result = entries
+            self._known_apps_last_refresh = time.monotonic()
+            self.knownAppsChanged.emit()
+            self.profilesChanged.emit()
+        elif error:
+            self.statusMessage.emit("Não foi possível buscar aplicativos instalados")
+        self.knownAppsLoadingChanged.emit()
 
     def _catalog_app_id(self, spec):
         entry = app_catalog.resolve_app_spec(spec)
@@ -1989,8 +2042,7 @@ class Backend(QObject):
 
     @Slot()
     def refreshKnownAppsSilently(self):
-        app_catalog.get_app_catalog(refresh=True)
-        self.knownAppsChanged.emit()
+        self._request_known_apps(True)
 
     @Slot(str)
     def deleteProfile(self, name):

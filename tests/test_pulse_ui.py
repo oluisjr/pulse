@@ -1,0 +1,75 @@
+"""Exercise the real QML shell, the collapsible profile panel and quick window."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+import textwrap
+
+
+def test_profile_panel_and_quick_controls_open():
+    root = Path(__file__).resolve().parents[1]
+    script = textwrap.dedent(r'''
+        import copy, os, sys, tempfile
+        from unittest.mock import patch
+        from PySide6.QtCore import QObject, QPoint, Qt, QUrl
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtQml import QQmlApplicationEngine
+        from core.config import DEFAULT_CONFIG
+        from core.device_layouts import get_device_layout
+        from ui.backend import Backend
+        from ui.locale_manager import LocaleManager
+        from main_qml import UiState, AppIconProvider, SystemIconProvider
+
+        app = QApplication([])
+        with patch('ui.backend.load_config', return_value=copy.deepcopy(DEFAULT_CONFIG)), \
+             patch('ui.backend.supports_login_startup', return_value=False):
+            backend = Backend(root_dir=os.environ['PULSE_REPO'])
+        backend._mouse_connected = True
+        backend._device_display_name = 'MX Master 3S'
+        backend._connected_device_key = 'mx_master_3s'
+        backend._device_layout = get_device_layout('mx_master_3s')
+        state = UiState(app)
+        locale = LocaleManager(language='pt_BR')
+        engine = QQmlApplicationEngine()
+        engine.addImageProvider('appicons', AppIconProvider(os.environ['PULSE_REPO']))
+        engine.addImageProvider('systemicons', SystemIconProvider())
+        context = engine.rootContext()
+        properties = {'backend':backend, 'uiState':state, 'lm':locale,
+            'launchHidden':False, 'viewer3dAvailable':False, 'viewer3dUrl':QUrl(),
+            'appVersion':'0.3.0', 'appBuildMode':'test', 'appCommit':'test',
+            'appLaunchPath':'Pulse.exe'}
+        for name, value in properties.items(): context.setContextProperty(name, value)
+        engine.load(QUrl.fromLocalFile(os.path.join(os.environ['PULSE_REPO'], 'ui', 'qml', 'Main.qml')))
+        assert engine.rootObjects(), 'Main.qml failed to load'
+        window = engine.rootObjects()[0]
+        QTest.qWait(250)
+        assert window.title() == 'Pulse'
+        panel = window.findChild(QObject, 'profileSidebar')
+        toggle = window.findChild(QObject, 'profileSidebarToggle')
+        assert panel and toggle and panel.property('width') > 200
+        center = toggle.mapToScene(toggle.boundingRect().center()).toPoint()
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
+        QTest.qWait(250)
+        assert panel.property('width') == 64
+        assert window.findChild(QObject, 'pulseOpen3D').property('visible')
+        window.openQuickControls()
+        QTest.qWait(100)
+        quick = window.findChild(QObject, 'pulseQuickControls')
+        assert quick is not None and quick.property('visible')
+        quick.hide()
+        window.close()
+    ''')
+    with tempfile_directory() as directory:
+        env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software',
+                   XDG_CONFIG_HOME=directory, XDG_STATE_HOME=directory,
+                   XDG_DATA_HOME=directory, APPDATA=directory, LOCALAPPDATA=directory,
+                   PULSE_REPO=str(root))
+        result = subprocess.run([sys.executable, '-c', script], env=env,
+                                capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def tempfile_directory():
+    import tempfile
+    return tempfile.TemporaryDirectory(prefix='pulse-ui-')

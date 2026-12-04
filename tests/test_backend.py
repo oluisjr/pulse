@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import unittest.mock
 from types import SimpleNamespace
@@ -1005,6 +1007,7 @@ class BackendDeviceLayoutTests(unittest.TestCase):
             self.assertTrue(backend.supportsGestureDirections)
 
     def test_known_apps_include_paths_and_refresh_signal(self):
+        _ensure_qapp()
         backend = self._make_backend()
         fake_catalog = [
             {
@@ -1017,13 +1020,32 @@ class BackendDeviceLayoutTests(unittest.TestCase):
         ]
         notifications = []
         backend.knownAppsChanged.connect(lambda: notifications.append(True))
+        scan_started = threading.Event()
+        release_scan = threading.Event()
+
+        def slow_catalog(refresh=False):
+            scan_started.set()
+            assert release_scan.wait(2)
+            return fake_catalog
 
         with (
-            patch("ui.backend.app_catalog.get_app_catalog", return_value=fake_catalog),
+            patch("ui.backend.app_catalog.get_app_catalog", side_effect=slow_catalog),
             patch("ui.backend.get_icon_for_exe", return_value=""),
         ):
-            apps = backend.knownApps
+            before = time.monotonic()
+            self.assertEqual(backend.knownApps, [])
+            self.assertLess(time.monotonic() - before, 0.5)
+            self.assertTrue(scan_started.wait(1))
             backend.refreshKnownAppsSilently()
+            self.assertTrue(backend.knownAppsLoading)
+            # Reading profiles must not wait on the slow catalog either.
+            self.assertTrue(backend.profiles)
+            release_scan.set()
+            deadline = time.monotonic() + 2
+            while not notifications and time.monotonic() < deadline:
+                QCoreApplication.processEvents()
+                time.sleep(0.005)
+            apps = backend.knownApps
 
         self.assertEqual(apps[0]["path"], "/usr/bin/code")
         self.assertEqual(len(notifications), 1)
