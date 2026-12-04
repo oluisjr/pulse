@@ -1317,7 +1317,7 @@ class Backend(QObject):
         self._pending_update_plan_path = None
         self.updateInstallChanged.emit()
         self.updateAvailable.emit(self._latest_update_version, self._latest_update_url)
-        self.statusMessage.emit(f"Mouser {self._latest_update_version} is available")
+        self.statusMessage.emit(f"Pulse {self._latest_update_version} is available")
 
     @Slot(bool, bool, object)
     def _handleUpdateCheckFinished(self, manual, reachable, state_data):
@@ -1325,7 +1325,7 @@ class Backend(QObject):
         self._persistUpdateCheckState(state_data)
         if manual:
             if reachable:
-                self.statusMessage.emit("Mouser is up to date")
+                self.statusMessage.emit("Pulse is up to date")
             else:
                 self.statusMessage.emit("Could not check for updates")
 
@@ -1738,7 +1738,7 @@ class Backend(QObject):
             self.settingsChanged.emit()
             if rollback_error is not None:
                 self.statusMessage.emit(
-                    "Start-at-login state is inconsistent; please restart Mouser to recover."
+                    "Start-at-login state is inconsistent; please restart Pulse to recover."
                 )
             else:
                 self.statusMessage.emit(f"Failed to save login item setting: {exc}")

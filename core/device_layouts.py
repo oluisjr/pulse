@@ -96,7 +96,7 @@ GENERIC_MOUSE_LAYOUT = {
     "manual_selectable": False,
     "note": (
         "This device is detected and the backend can still probe HID++ features, "
-        "but Mouser does not have a dedicated visual overlay for it yet."
+        "but Pulse does not have a dedicated visual overlay for it yet."
     ),
     "hotspots": [],
 }
