@@ -8,15 +8,15 @@ html,body,iframe {width:100%;height:100%;margin:0;border:0;background:#101928;ov
 </style>
 <script>
 function pulseMessage(data) { console.info('PULSE_VIEWER_V1:' + JSON.stringify(data)); }
-function pulseError() { pulseMessage({type:'error'}); }
+function pulseError(reason) { pulseMessage({type:'error', reason: reason || 'viewer'}); }
 </script>
-<script src="https://static.sketchfab.com/api/sketchfab-viewer-1.12.1.js" onerror="pulseError()"></script>
+<script src="https://static.sketchfab.com/api/sketchfab-viewer-1.12.1.js" onerror="pulseError('network')"></script>
 </head>
 <body>
 <iframe id="viewer" title="Logitech MX Master 3S de Krystian" allow="autoplay; fullscreen; xr-spatial-tracking" allowfullscreen></iframe>
 <script>
 (function () {
- if (typeof Sketchfab === 'undefined') { pulseError(); return; }
+ if (typeof Sketchfab === 'undefined') { pulseError('network'); return; }
  var iframe = document.getElementById('viewer');
  try {
   new Sketchfab(iframe).init('e3f9cfe03c0e4aa79570cfd2402e65fd', {
@@ -34,7 +34,7 @@ function pulseError() { pulseMessage({type:'error'}); }
     }, {pick:'slow'});
     api.start();
    },
-   error: pulseError
+   error: function () { pulseError('viewer'); }
   });
  } catch (_) { pulseError(); }
 })();

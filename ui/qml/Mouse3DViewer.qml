@@ -49,7 +49,9 @@ Item {
                 timeout.stop()
             } else if (event.type === "error") {
                 viewerRoot.ready = false
-                viewerRoot.message = "Não foi possível carregar o 3D. Confira a conexão ou use a imagem 2D."
+                viewerRoot.message = event.reason === "network"
+                        ? "Não foi possível acessar o Sketchfab. Confira a rede ou use 2D."
+                        : "O Sketchfab não conseguiu abrir o modelo. Tente recarregar ou use 2D."
                 timeout.stop()
             } else if (event.type === "hit") {
                 var hit = {node: event.node, position: event.position}
@@ -111,11 +113,13 @@ Item {
                 width: parent.width; text: viewerRoot.message; wrapMode: Text.WordWrap
                 color: "#eef5fa"; font.pixelSize: 12
             }
-            Row {
+            Flow {
+                width: parent.width
                 spacing: 8
                 Button { text: "Calibrar"; enabled: viewerRoot.ready; onClicked: calibration.visible = !calibration.visible }
                 Button { objectName: "pulseUse2D"; text: "Usar 2D"; onClicked: viewerRoot.use2d() }
                 Button { text: "Recarregar"; onClicked: { viewerRoot.ready = false; viewerRoot.message = "Carregando modelo 3D…"; timeout.restart(); web.reload() } }
+                Button { text: "Abrir no navegador"; onClicked: Qt.openUrlExternally("https://sketchfab.com/3d-models/logitech-mx-master-3s-e3f9cfe03c0e4aa79570cfd2402e65fd") }
             }
             Column {
                 id: calibration

@@ -38,7 +38,7 @@ def main():
             print('3D model: ready')
             return 0
         message = str(viewer.property('message'))
-        if 'Não foi possível' in message:
+        if 'Não foi possível' in message or 'não conseguiu' in message:
             print('3D model:', message)
             return 2
         time.sleep(0.05)
