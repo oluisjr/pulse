@@ -52,6 +52,10 @@ Item {
         if (isFolder(slot)) return slot.label
         return (lm.strings, lm.trAction(backend.actionLabelFor(slot || "none")))
     }
+    function previewLabelFor(slot) {
+        // Shortcuts remain in the selector and tooltip, but not in the small bubbles.
+        return labelFor(slot).replace(/\s*\([^)]*\)/g, "").trim()
+    }
     function commitFolderName() {
         if (folderLoader.item) folderLoader.item.commitName()
     }
@@ -206,10 +210,11 @@ Item {
                                         Text { anchors.horizontalCenter: parent.horizontalCenter; text: index + 1; color: actionsRingConfig.selectedSlot === index ? theme.accent : theme.textPrimary; font { family: uiState.fontFamily; pixelSize: 13; bold: true } }
                                         Text {
                                             anchors.horizontalCenter: parent.horizontalCenter
-                                            width: dot.width - 12; height: 24
-                                            text: actionsRingConfig.labelFor(actionsRingConfig.slots[index])
-                                            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                                            color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 9 }
+                                            width: dot.width - 12; height: 28
+                                            text: actionsRingConfig.previewLabelFor(actionsRingConfig.slots[index])
+                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                            wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                                            color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 10 }
                                         }
                                     }
                                     MouseArea { id: previewHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: actionsRingConfig.chooseSlot(index) }
