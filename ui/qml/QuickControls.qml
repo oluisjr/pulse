@@ -14,6 +14,7 @@ Window {
     x: Math.max(0, Screen.desktopAvailableWidth - width - 20)
     y: Math.max(0, Screen.desktopAvailableHeight - height - 70)
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    transientParent: null
     color: "transparent"
     title: "Pulse"
 

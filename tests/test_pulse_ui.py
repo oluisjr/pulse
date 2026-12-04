@@ -53,10 +53,13 @@ def test_profile_panel_and_quick_controls_open():
         QTest.qWait(250)
         assert panel.property('width') == 64
         assert window.findChild(QObject, 'pulseOpen3D').property('visible')
+        # The quick panel must open even when the main window is in the tray.
+        window.hide()
         window.openQuickControls()
         QTest.qWait(100)
         quick = window.findChild(QObject, 'pulseQuickControls')
         assert quick is not None and quick.property('visible')
+        assert not window.property('visible')
         quick.hide()
         window.close()
     ''')
