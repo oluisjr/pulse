@@ -269,7 +269,7 @@ class Backend(QObject):
     _showRingRequest = Signal(list, bool, bool)
     _hideRingRequest = Signal()
     _ringActionRequest = Signal(str)
-    _ringGlobalClickRequest = Signal()
+    _ringGlobalClickRequest = Signal(int)
     _superKeyHeldRequest = Signal(bool)
     _knownAppsReady = Signal(object, str)
 
@@ -387,6 +387,7 @@ class Backend(QObject):
 
         self._ring_overlay = None  # created lazily on first show
         self._ring_visible = False  # thread-safe flag (avoids Qt isVisible() off main thread)
+        self._ring_generation = 0
         self._pending_ring_actions = []
         self._ring_edit_profile = ""  # profile targeted by the ring editor (per-app mode)
 
@@ -2356,7 +2357,7 @@ class Backend(QObject):
     def _onGlobalMouseDown(self):
         # Runs on the Windows hook thread; never blocks or consumes the click.
         if self._ring_visible:
-            self._ringGlobalClickRequest.emit()
+            self._ringGlobalClickRequest.emit(self._ring_generation)
 
     def _onEngineRingMove(self, dx, dy):
         """Called from HID thread — forward rawXY deltas to overlay."""
@@ -2374,6 +2375,12 @@ class Backend(QObject):
     @Slot(list, bool, bool)
     def _handleShowRing(self, items, interactive, has_parent):
         """Runs on Qt main thread — create/show overlay."""
+        if self._pending_ring_actions:
+            # Finish the previous selection before allowing a fresh overlay;
+            # otherwise interrupting its fade could indefinitely delay capture.
+            if self._engine:
+                self._engine.ring_toggle_dismiss()
+            return
         from PySide6.QtGui import QCursor
         from ui.actions_ring_overlay import ActionsRingOverlay
         if self._ring_overlay is None:
@@ -2387,6 +2394,7 @@ class Backend(QObject):
             pos = self._ring_overlay.global_center()
         else:
             pos = QCursor.pos()
+        self._ring_generation += 1
         self._ring_overlay.show_ring(pos.x(), pos.y(), items, interactive=interactive,
                                      has_parent=has_parent)
         self._ring_visible = True
@@ -2416,11 +2424,12 @@ class Backend(QObject):
                 else:
                     self._engine.run_ring_action(action)
 
-    @Slot()
-    def _handleRingGlobalClick(self):
+    @Slot(int)
+    def _handleRingGlobalClick(self, generation):
         from PySide6.QtGui import QCursor
         overlay = self._ring_overlay
-        if self._ring_visible and overlay and not overlay.contains_global(QCursor.pos()):
+        if (self._ring_visible and generation == self._ring_generation and overlay
+                and not overlay.contains_global(QCursor.pos())):
             self._onRingCancelled()
 
     @Slot(int)

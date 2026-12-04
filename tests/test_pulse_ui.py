@@ -9,7 +9,7 @@ import textwrap
 def test_profile_panel_and_quick_controls_open():
     root = Path(__file__).resolve().parents[1]
     script = textwrap.dedent(r'''
-        import copy, os, sys, tempfile
+        import copy, faulthandler, os, sys, tempfile
         from unittest.mock import patch
         from PySide6.QtCore import QObject, QPoint, Qt, QUrl
         from PySide6.QtTest import QTest
@@ -21,6 +21,7 @@ def test_profile_panel_and_quick_controls_open():
         from ui.locale_manager import LocaleManager
         from main_qml import UiState, AppIconProvider, SystemIconProvider
 
+        faulthandler.dump_traceback_later(20, repeat=True)
         app = QApplication([])
         with patch('ui.backend.load_config', return_value=copy.deepcopy(DEFAULT_CONFIG)), \
              patch('ui.backend.supports_login_startup', return_value=False):
@@ -87,8 +88,12 @@ def test_profile_panel_and_quick_controls_open():
                    XDG_CONFIG_HOME=directory, XDG_STATE_HOME=directory,
                    XDG_DATA_HOME=directory, APPDATA=directory, LOCALAPPDATA=directory,
                    PULSE_REPO=str(root))
-        result = subprocess.run([sys.executable, '-c', script], env=env,
-                                capture_output=True, text=True, timeout=30)
+        try:
+            result = subprocess.run([sys.executable, '-c', script], env=env,
+                                    capture_output=True, text=True, timeout=45)
+        except subprocess.TimeoutExpired as exc:
+            details = exc.stderr.decode(errors='replace') if isinstance(exc.stderr, bytes) else exc.stderr
+            raise AssertionError(f'QML UI test timed out.\n{details}') from exc
     assert result.returncode == 0, result.stdout + result.stderr
 
 

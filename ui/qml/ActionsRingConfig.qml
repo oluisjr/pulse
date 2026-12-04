@@ -11,6 +11,8 @@ Item {
     property var s: lm.strings
     property int pendingCustomSlot: -1
     property int pendingCustomChild: -1
+    readonly property var topActions: backend.ringTopActions
+    readonly property var leafActions: backend.ringLeafActions
 
     Component {
         id: ringActionComboDelegate
@@ -33,7 +35,7 @@ Item {
     }
 
     function actionIndexForId(actionId, topLevel) {
-        var actions = topLevel ? backend.ringTopActions : backend.ringLeafActions
+        var actions = topLevel ? topActions : leafActions
         for (var i = 0; i < actions.length; i++)
             if (actions[i].id === actionId) return i
         return 0
@@ -408,7 +410,7 @@ Item {
                                 }
                                 ComboBox {
                                     Layout.fillWidth: true
-                                    model: backend.ringTopActions
+                                    model: actionsRingConfig.topActions
                                     textRole: "label"
                                     delegate: ringActionComboDelegate
                                     Material.accent: actionsRingConfig.theme.accent
@@ -419,7 +421,7 @@ Item {
                                                  ? "Pasta: " + outerSlot.slotValue.label
                                                  : (lm.strings, lm.trAction(backend.actionLabelFor(outerSlot.slotValue)))
                                     onActivated: function(idx) {
-                                        var aid = backend.ringTopActions[idx].id
+                                        var aid = actionsRingConfig.topActions[idx].id
                                         if (aid === "__custom__") {
                                             actionsRingConfig.pendingCustomSlot = outerSlot.index
                                             actionsRingConfig.pendingCustomChild = -1
@@ -439,46 +441,50 @@ Item {
                                 objectName: "pulseRingFolderEditor"
                                 width: parent.width
                                 visible: actionsRingConfig.isFolder(outerSlot.slotValue)
-                                height: visible ? folderEditor.implicitHeight + 24 : 0
+                                height: visible ? folderLoader.implicitHeight + 24 : 0
                                 radius: 14
                                 color: actionsRingConfig.theme.bgSubtle
                                 border.color: actionsRingConfig.theme.border
-                                Column {
-                                    id: folderEditor
+                                Loader {
+                                    id: folderLoader
                                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-                                    spacing: 6
-                                    TextField {
-                                        width: parent.width
-                                        placeholderText: "Nome da pasta"
-                                        text: actionsRingConfig.isFolder(outerSlot.slotValue) ? outerSlot.slotValue.label : ""
-                                        maximumLength: 40
-                                        onEditingFinished: actionsRingConfig.renameFolder(outerSlot.index, text)
-                                    }
-                                    Repeater {
-                                        model: 4
-                                        delegate: RowLayout {
-                                            id: childRow
-                                            required property int index
-                                            width: folderEditor.width
-                                            Text { text: "↳ " + (childRow.index + 1); color: actionsRingConfig.theme.textSecondary; Layout.preferredWidth: 45 }
-                                            ComboBox {
-                                                Layout.fillWidth: true
-                                                model: backend.ringLeafActions
-                                                textRole: "label"
-                                                delegate: ringActionComboDelegate
-                                                font { family: uiState.fontFamily; pixelSize: 11 }
-                                                readonly property string actionId: actionsRingConfig.isFolder(outerSlot.slotValue)
-                                                    ? (outerSlot.slotValue.children[childRow.index] || "none") : "none"
-                                                currentIndex: actionsRingConfig.actionIndexForId(actionId, false)
-                                                displayText: (lm.strings, lm.trAction(backend.actionLabelFor(actionId)))
-                                                onActivated: function(idx) {
-                                                    var aid = backend.ringLeafActions[idx].id
-                                                    if (aid === "__custom__") {
-                                                        actionsRingConfig.pendingCustomSlot = outerSlot.index
-                                                        actionsRingConfig.pendingCustomChild = childRow.index
-                                                        ringKeyCaptureDialog.open("", "")
-                                                    } else {
-                                                        actionsRingConfig.rebuildChild(outerSlot.index, childRow.index, aid)
+                                    active: actionsRingConfig.isFolder(outerSlot.slotValue)
+                                    sourceComponent: Column {
+                                        id: folderEditor
+                                        spacing: 6
+                                        TextField {
+                                            width: parent.width
+                                            placeholderText: "Nome da pasta"
+                                            text: actionsRingConfig.isFolder(outerSlot.slotValue) ? outerSlot.slotValue.label : ""
+                                            maximumLength: 40
+                                            onEditingFinished: actionsRingConfig.renameFolder(outerSlot.index, text)
+                                        }
+                                        Repeater {
+                                            model: 4
+                                            delegate: RowLayout {
+                                                id: childRow
+                                                required property int index
+                                                width: folderEditor.width
+                                                Text { text: "↳ " + (childRow.index + 1); color: actionsRingConfig.theme.textSecondary; Layout.preferredWidth: 45 }
+                                                ComboBox {
+                                                    Layout.fillWidth: true
+                                                    model: actionsRingConfig.leafActions
+                                                    textRole: "label"
+                                                    delegate: ringActionComboDelegate
+                                                    font { family: uiState.fontFamily; pixelSize: 11 }
+                                                    readonly property string actionId: actionsRingConfig.isFolder(outerSlot.slotValue)
+                                                        ? (outerSlot.slotValue.children[childRow.index] || "none") : "none"
+                                                    currentIndex: actionsRingConfig.actionIndexForId(actionId, false)
+                                                    displayText: (lm.strings, lm.trAction(backend.actionLabelFor(actionId)))
+                                                    onActivated: function(idx) {
+                                                        var aid = actionsRingConfig.leafActions[idx].id
+                                                        if (aid === "__custom__") {
+                                                            actionsRingConfig.pendingCustomSlot = outerSlot.index
+                                                            actionsRingConfig.pendingCustomChild = childRow.index
+                                                            ringKeyCaptureDialog.open("", "")
+                                                        } else {
+                                                            actionsRingConfig.rebuildChild(outerSlot.index, childRow.index, aid)
+                                                        }
                                                     }
                                                 }
                                             }

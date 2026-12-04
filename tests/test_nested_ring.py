@@ -87,11 +87,14 @@ def test_slot_normalization_pads_and_sanitizes_malformed_folders():
 def test_global_click_outside_dismisses_inside_does_not():
     from ui.backend import Backend
     overlay = SimpleNamespace(contains_global=Mock(return_value=False))
-    owner = SimpleNamespace(_ring_visible=True, _ring_overlay=overlay, _onRingCancelled=Mock())
-    Backend._handleRingGlobalClick(owner)
+    owner = SimpleNamespace(_ring_visible=True, _ring_generation=7,
+                            _ring_overlay=overlay, _onRingCancelled=Mock())
+    Backend._handleRingGlobalClick(owner, 6)  # A click from the previous menu cannot close a submenu.
+    owner._onRingCancelled.assert_not_called()
+    Backend._handleRingGlobalClick(owner, 7)
     owner._onRingCancelled.assert_called_once()
     overlay.contains_global.return_value = True
-    Backend._handleRingGlobalClick(owner)
+    Backend._handleRingGlobalClick(owner, 7)
     owner._onRingCancelled.assert_called_once()
 
 
@@ -109,6 +112,15 @@ def test_action_is_dispatched_only_after_the_popup_is_hidden():
     assert timer.call_args.args[0] == 80
     timer.call_args.args[1]()
     engine.run_ring_action.assert_called_once_with('screenshot_region_clip')
+
+
+def test_reopening_during_fade_does_not_interrupt_pending_action():
+    from ui.backend import Backend
+    engine = SimpleNamespace(ring_toggle_dismiss=Mock())
+    owner = SimpleNamespace(_pending_ring_actions=['screenshot_region_clip'], _engine=engine)
+    Backend._handleShowRing(owner, [], True, False)
+    engine.ring_toggle_dismiss.assert_called_once()
+    assert owner._pending_ring_actions == ['screenshot_region_clip']
 
 
 def test_folder_edits_can_be_specific_to_one_profile():
