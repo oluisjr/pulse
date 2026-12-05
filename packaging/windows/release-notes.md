@@ -1,8 +1,10 @@
-## Pulse 0.6 beta para Windows 11
+## Pulse 0.7 beta para Windows 11
 
-Baixe **Pulse-Setup-0.6.0-beta.exe** para instalar no usuário atual, sem solicitar administrador. Se uma versão anterior estiver aberta, encerre-a pelo ícone na bandeja antes de instalar. Seus perfis e configurações são preservados.
+Baixe **Pulse-Setup-0.7.0-beta.exe** para instalar no usuário atual, sem solicitar administrador. Se uma versão anterior estiver aberta, encerre-a pelo ícone na bandeja antes de instalar. Seus perfis e configurações são preservados.
 
 A navegação inferior flutua sobre a página: o conteúdo passa atrás dela e recebe desfoque de vidro quando a renderização gráfica suporta o efeito. Em renderização por software, o fundo permanece translúcido.
+
+No visualizador 3D, clique em um controle do modelo e identifique-o quando solicitado: o Pulse salva a posição e abre a edição da ação. Identifique pelo menos dois controles para habilitar o reconhecimento por proximidade. Os comandos de visualização ficam discretos ao lado inferior direito do modelo.
 
 O Menu radial permite de quatro a oito esferas, pastas com até nove ações e três tamanhos de visualização. A quantidade de posições pode ser alterada; as posições são redistribuídas e a exclusão de uma esfera preenchida pede confirmação.
 

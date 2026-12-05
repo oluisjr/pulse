@@ -1129,7 +1129,7 @@ def _run_packaged_self_test(report_path):
             if glass_item is not None:
                 glass_item.deleteLater()
             components_ok = True
-            for filename in ("Main.qml", "ScrollPage.qml", "ActionsRingConfig.qml", "SmartActionDialog.qml"):
+            for filename in ("Main.qml", "ScrollPage.qml", "ActionsRingConfig.qml", "SmartActionDialog.qml", "Mouse3DViewer.qml"):
                 url = QUrl.fromLocalFile(os.path.join(ROOT, "ui", "qml", filename))
                 candidate = QQmlComponent(engine, url)
                 if candidate.isError() or candidate.status() != QQmlComponent.Status.Ready:

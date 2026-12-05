@@ -2,7 +2,7 @@ name: Build Pulse Windows beta
 
 on:
   push:
-    branches: [pulse-0.6-beta]
+    branches: [pulse-0.7-beta]
 
 permissions:
   contents: write
@@ -64,7 +64,7 @@ jobs:
           QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
         run: |
           $installDir = Join-Path $env:RUNNER_TEMP 'PulseSmoke'
-          $installer = Resolve-Path 'dist\Pulse-Setup-0.6.0-beta.exe'
+          $installer = Resolve-Path 'dist\Pulse-Setup-0.7.0-beta.exe'
           $install = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$installDir") -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Installer failed: $($install.ExitCode)" }
           $executable = Join-Path $installDir 'Pulse.exe'
@@ -83,16 +83,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $installer = 'dist\Pulse-Setup-0.6.0-beta.exe'
+          $installer = 'dist\Pulse-Setup-0.7.0-beta.exe'
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
-          "$hash  Pulse-Setup-0.6.0-beta.exe" | Set-Content -Encoding ascii dist\pulse-checksums.txt
-          $draft = gh release view v0.6.0-beta --json isDraft --jq '.isDraft' 2>$null
+          "$hash  Pulse-Setup-0.7.0-beta.exe" | Set-Content -Encoding ascii dist\pulse-checksums.txt
+          $draft = gh release view v0.7.0-beta --json isDraft --jq '.isDraft' 2>$null
           if ($LASTEXITCODE -eq 0) {
             if ($draft -ne 'true') { throw 'The beta release is already published; refusing to replace it' }
-            gh release upload v0.6.0-beta $installer dist\pulse-checksums.txt --clobber
+            gh release upload v0.7.0-beta $installer dist\pulse-checksums.txt --clobber
             if ($LASTEXITCODE -ne 0) { throw "Release upload failed: $LASTEXITCODE" }
-            gh release edit v0.6.0-beta --target "$env:GITHUB_SHA" --notes-file packaging\windows\release-notes.md
+            gh release edit v0.7.0-beta --target "$env:GITHUB_SHA" --notes-file packaging\windows\release-notes.md
           } else {
-            gh release create v0.6.0-beta $installer dist\pulse-checksums.txt --target "$env:GITHUB_SHA" --draft --prerelease --title 'Pulse 0.6 beta — Windows' --notes-file packaging\windows\release-notes.md
+            gh release create v0.7.0-beta $installer dist\pulse-checksums.txt --target "$env:GITHUB_SHA" --draft --prerelease --title 'Pulse 0.7 beta — Windows' --notes-file packaging\windows\release-notes.md
           }
           if ($LASTEXITCODE -ne 0) { throw "Release preparation failed: $LASTEXITCODE" }

@@ -1,12 +1,12 @@
-PULSE 0.6 BETA — WINDOWS 11 (64 BITS)
+PULSE 0.7 BETA — WINDOWS 11 (64 BITS)
 
 INSTALAÇÃO PARA O USUÁRIO ATUAL, SEM ADMINISTRADOR
 
-1. Abra Pulse-Setup-0.6.0-beta.exe e siga o instalador. O destino padrão é %LOCALAPPDATA%\Programs\Pulse. Não é necessário administrador; o atalho fica no menu Iniciar. Se uma versão anterior estiver aberta, encerre-a pela bandeja antes de instalar.
+1. Abra Pulse-Setup-0.7.0-beta.exe e siga o instalador. O destino padrão é %LOCALAPPDATA%\Programs\Pulse. Não é necessário administrador; o atalho fica no menu Iniciar. Se uma versão anterior estiver aberta, encerre-a pela bandeja antes de instalar.
 2. Conecte o MX Master 3S por Bluetooth e abra Pulse. A configuração do mouse aparece em Mouse e perfis.
 3. A barra de perfis pode ser recolhida pela seta no topo. Para configurações rápidas, use o botão de raio na barra inferior ou o menu do ícone do Pulse na bandeja do Windows. Em Geral, escolha entre Mouse, Aplicativo e Capturas.
 4. O modelo 3D usa a internet e o Sketchfab. A visualização continua experimental e depende das permissões de rede. Se não carregar, use a imagem 2D; o botão Abrir modelo 3D permite tentar novamente.
-5. No 3D, use Calibrar, escolha um controle e clique na parte correspondente do modelo. Repita para pelo menos dois controles. A calibração é salva para o seu usuário.
+5. No 3D, clique em um controle no modelo. Se o Pulse não o reconhecer, escolha qual botão você clicou; o ponto é salvo e a configuração da ação abre em seguida. Identifique pelo menos dois controles para permitir o reconhecimento por proximidade. Use Identificar para corrigir pontos salvos.
 6. Em Perfis, adicione um aplicativo para configurar ações específicas quando ele estiver em foco. Para manter os mapeamentos ativos, deixe o Pulse aberto na bandeja. Use Sair no ícone para encerrar.
 7. Atribua Menu radial a um botão do mouse para abrir o menu de ações. Clique fora para fechá-lo; dentro de uma pasta, use o botão central para voltar. Na página Menu radial, escolha de quatro a oito esferas e adicione pastas de até nove itens. Ao mudar a quantidade, as posições são redistribuídas; a remoção de uma esfera preenchida exige confirmação. As opções podem ser globais ou específicas de um perfil.
 8. Ao escolher uma ação para um botão, use a busca para filtrar por nome ou categoria.

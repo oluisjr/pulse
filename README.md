@@ -1,14 +1,14 @@
 # Pulse
 
-[**Baixar Pulse para Windows 11**](https://github.com/oluisjr/pulse/releases/tag/v0.6.0-beta) · [Instruções](LEIA-ME-PULSE.txt) · [Créditos](THIRD-PARTY-NOTICES.md)
+[**Baixar Pulse para Windows 11**](https://github.com/oluisjr/pulse/releases/tag/v0.7.0-beta) · [Instruções](LEIA-ME-PULSE.txt) · [Créditos](THIRD-PARTY-NOTICES.md)
 
 Pulse é um aplicativo local para configurar o Logitech MX Master 3S, com perfis por aplicativo, atalhos e configurações de DPI e SmartShift. O instalador é para o usuário atual e não solicita privilégios de administrador.
 
 ## Instalar
 
-Na página da versão beta, baixe **Pulse-Setup-0.6.0-beta.exe**, abra o instalador e siga as instruções. Por padrão, ele instala em `%LOCALAPPDATA%\Programs\Pulse` e cria um atalho no menu Iniciar. Com o mouse pareado por Bluetooth, abra o Pulse e configure os controles. O ícone na bandeja oferece configurações rápidas e a opção de encerrar.
+Na página da versão beta, baixe **Pulse-Setup-0.7.0-beta.exe**, abra o instalador e siga as instruções. Por padrão, ele instala em `%LOCALAPPDATA%\Programs\Pulse` e cria um atalho no menu Iniciar. Com o mouse pareado por Bluetooth, abra o Pulse e configure os controles. O ícone na bandeja oferece configurações rápidas e a opção de encerrar.
 
-O programa é experimental e ainda precisa ser validado com o dispositivo físico e na rede corporativa. O visualizador 3D usa o Sketchfab e depende de conexão e das permissões da rede; use **Usar 2D** se ele não carregar. Em **Calibrar**, escolha um controle e clique nele no modelo para habilitar sua seleção direta.
+O programa é experimental e ainda precisa ser validado com o dispositivo físico e na rede corporativa. O visualizador 3D usa o Sketchfab e depende de conexão e das permissões da rede; use **Usar 2D** se ele não carregar. Clique no botão do mouse no modelo e, quando solicitado, identifique qual é. O Pulse salva o ponto e abre a escolha de ação. Identifique pelo menos dois controles para habilitar o reconhecimento por proximidade; use **Identificar** para corrigir um ponto.
 
 Em **Geral**, escolha entre as seções Mouse, Aplicativo e Capturas. Ao selecionar um botão do mouse, use a busca para encontrar ações pelo nome ou categoria.
 
