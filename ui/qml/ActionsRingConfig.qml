@@ -12,12 +12,16 @@ Item {
     property int pendingCustomSlot: -1
     property int pendingCustomChild: -1
     property int selectedSlot: 0
+    property string pendingRemoval: ""
+    property int pendingRemovalIndex: -1
+    property int pendingRemovalParent: -1
     readonly property var topActions: backend.ringTopActions
     readonly property var leafActions: backend.ringLeafActions
     readonly property var slots: backend.actionsRingSlots
     readonly property var selectedValue: slots && selectedSlot < slots.length ? slots[selectedSlot] : "none"
     readonly property var directions: [s["ring.top"] || "Top", s["ring.right"] || "Right",
                                        s["ring.bottom"] || "Bottom", s["ring.left"] || "Left"]
+    onSlotsChanged: if (slots && selectedSlot >= slots.length) selectedSlot = Math.max(0, slots.length - 1)
 
     Component {
         id: ringActionComboDelegate
@@ -27,7 +31,7 @@ Item {
             font { family: uiState.fontFamily; pixelSize: 12 }
             contentItem: Text {
                 leftPadding: 12; rightPadding: 12
-                text: (lm.strings, lm.trAction(modelData ? modelData.label : ""))
+                text: modelData && modelData.id === "none" ? (s["ring.empty"] || "Empty") : (lm.strings, lm.trAction(modelData ? modelData.label : ""))
                 font { family: uiState.fontFamily; pixelSize: 12 }
                 color: highlighted ? actionsRingConfig.theme.accent : actionsRingConfig.theme.textPrimary
                 verticalAlignment: Text.AlignVCenter
@@ -43,6 +47,8 @@ Item {
             actionId = "__custom__"
         for (var i = 0; i < actions.length; i++)
             if (actions[i].id === actionId) return i
+        for (var j = 0; j < actions.length; j++)
+            if (actions[j].id === "none") return j
         return 0
     }
     function isFolder(slot) {
@@ -50,7 +56,20 @@ Item {
     }
     function labelFor(slot) {
         if (isFolder(slot)) return slot.label
+        if (!slot || slot === "none") return s["ring.empty"] || "Empty"
         return (lm.strings, lm.trAction(backend.actionLabelFor(slot || "none")))
+    }
+    function directionFor(index, count) {
+        if (count === 4) return directions[index]
+        if (count === 8) return [directions[0], s["ring.top_right"] || "Top right", directions[1],
+                                s["ring.bottom_right"] || "Bottom right", directions[2],
+                                s["ring.bottom_left"] || "Bottom left", directions[3],
+                                s["ring.top_left"] || "Top left"][index]
+        return ""
+    }
+    function positionFor(index, count) {
+        var direction = directionFor(index, count)
+        return (s["ring.position"] || "Position") + " " + (index + 1) + (direction ? " · " + direction : "")
     }
     function previewLabelFor(slot) {
         // Shortcuts remain in the selector and tooltip, but not in the small bubbles.
@@ -76,7 +95,7 @@ Item {
         var folder = backend.actionsRingSlots[slotIndex]
         if (!isFolder(folder)) return
         var children = []
-        for (var i = 0; i < 4; i++) children.push(folder.children[i] || "none")
+        for (var i = 0; i < folder.children.length; i++) children.push(folder.children[i] || "none")
         children[childIndex] = actionId
         rebuildSlots(slotIndex, {type: "folder", label: folder.label, children: children})
     }
@@ -85,12 +104,59 @@ Item {
         if (!isFolder(folder)) return
         rebuildSlots(slotIndex, {type: "folder", label: label, children: folder.children})
     }
+    function addSlot() {
+        if (slots.length >= 8) return
+        commitFolderName()
+        var next = []
+        for (var i = 0; i < slots.length; i++) next.push(slots[i])
+        next.push("none")
+        backend.setActionsRingSlots(next)
+        selectedSlot = next.length - 1
+    }
+    function addChild() {
+        var folder = selectedValue
+        if (!isFolder(folder) || folder.children.length >= 9) return
+        commitFolderName()
+        folder = backend.actionsRingSlots[selectedSlot]
+        var children = []
+        for (var i = 0; i < folder.children.length; i++) children.push(folder.children[i])
+        children.push("none")
+        rebuildSlots(selectedSlot, {type: "folder", label: folder.label, children: children})
+    }
+    function requestRemoval(kind, index) {
+        commitFolderName()
+        var slot = kind === "slot" ? backend.actionsRingSlots[index] : backend.actionsRingSlots[selectedSlot].children[index]
+        pendingRemoval = kind
+        pendingRemovalIndex = index
+        pendingRemovalParent = selectedSlot
+        if (slot && slot !== "none") removeDialog.open()
+        else performRemoval()
+    }
+    function performRemoval() {
+        if (pendingRemoval === "slot") {
+            var current = backend.actionsRingSlots
+            if (current.length <= 4) return
+            var next = []
+            for (var i = 0; i < current.length; i++) if (i !== pendingRemovalIndex) next.push(current[i])
+            selectedSlot = Math.min(pendingRemovalIndex, next.length - 1)
+            backend.setActionsRingSlots(next)
+        } else if (pendingRemoval === "child") {
+            var folder = backend.actionsRingSlots[pendingRemovalParent]
+            if (!isFolder(folder) || folder.children.length <= 4) return
+            var children = []
+            for (var j = 0; j < folder.children.length; j++) if (j !== pendingRemovalIndex) children.push(folder.children[j])
+            rebuildSlots(pendingRemovalParent, {type: "folder", label: folder.label, children: children})
+        }
+        pendingRemoval = ""
+    }
     function selectAction(idx) {
         var aid = topActions[idx].id
         if (aid === "__custom__") {
             pendingCustomSlot = selectedSlot
             pendingCustomChild = -1
             ringKeyCaptureDialog.open("", "")
+        } else if (aid === "__smart__") {
+            smartActionDialog.edit("", selectedSlot, -1)
         } else if (aid === "__folder__") {
             if (!isFolder(selectedValue))
                 rebuildSlots(selectedSlot, {type: "folder", label: s["ring.new_folder"] || "New folder",
@@ -165,16 +231,34 @@ Item {
                     id: editorContent
                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
                     spacing: 16
-                    Text { text: s["ring.slots_title"] || "Ring actions"; color: theme.textPrimary; font { family: uiState.fontFamily; pixelSize: 17; bold: true } }
+                    RowLayout {
+                        width: parent.width
+                        Text { text: s["ring.slots_title"] || "Ring actions"; color: theme.textPrimary; font { family: uiState.fontFamily; pixelSize: 17; bold: true } }
+                        Text { text: actionsRingConfig.slots.length + " / 8"; color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 11 } }
+                        Item { Layout.fillWidth: true }
+                        PulseButton {
+                            objectName: "ringRemovePosition"
+                            text: s["ring.remove_position"] || "Remove selected"
+                            enabled: actionsRingConfig.slots.length > 4
+                            onClicked: actionsRingConfig.requestRemoval("slot", actionsRingConfig.selectedSlot)
+                        }
+                        PulseButton {
+                            objectName: "ringAddPosition"
+                            primary: true
+                            text: "+ " + (s["ring.add_position"] || "Add bubble")
+                            enabled: actionsRingConfig.slots.length < 8
+                            onClicked: actionsRingConfig.addSlot()
+                        }
+                    }
                     Text { width: parent.width; wrapMode: Text.WordWrap; text: s["ring.visual_help"] || "Select a position in the preview to choose its action. Folders open another ring."; color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 12 } }
                     RowLayout {
                         width: parent.width; spacing: 22
                         Item {
                             id: ringPreview
-                            Layout.preferredWidth: 270; Layout.preferredHeight: 260
+                            Layout.preferredWidth: 300; Layout.preferredHeight: 300
                             Layout.alignment: Qt.AlignTop
                             Rectangle {
-                                width: 215; height: 215; radius: width / 2
+                                width: 250; height: 250; radius: width / 2
                                 anchors.centerIn: parent; color: "transparent"; border.color: theme.border
                             }
                             Rectangle {
@@ -183,21 +267,21 @@ Item {
                                 Text { anchors.centerIn: parent; text: "✕"; color: theme.textDim; font.pixelSize: 16 }
                             }
                             Repeater {
-                                model: 4
+                                model: actionsRingConfig.slots.length
                                 Rectangle {
                                     id: dot
                                     required property int index
                                     objectName: "ringPosition_" + index
-                                    readonly property real angle: index * Math.PI / 2
+                                    readonly property real angle: index * 2 * Math.PI / Math.max(1, actionsRingConfig.slots.length)
                                     width: 68; height: 68; radius: 34
-                                    x: ringPreview.width / 2 + 83 * Math.sin(angle) - width / 2
-                                    y: ringPreview.height / 2 - 83 * Math.cos(angle) - height / 2
+                                    x: ringPreview.width / 2 + 100 * Math.sin(angle) - width / 2
+                                    y: ringPreview.height / 2 - 100 * Math.cos(angle) - height / 2
                                     color: actionsRingConfig.selectedSlot === index ? theme.accentDim : theme.bgCard
                                     border.width: actionsRingConfig.selectedSlot === index || activeFocus ? 2 : 1
                                     border.color: actionsRingConfig.selectedSlot === index || activeFocus ? theme.accent : theme.border
                                     activeFocusOnTab: true
                                     Accessible.role: Accessible.Button
-                                    Accessible.name: (s["ring.position"] || "Position") + " " + (index + 1) + " · " + actionsRingConfig.directions[index] + " · " + actionsRingConfig.labelFor(actionsRingConfig.slots[index])
+                                    Accessible.name: actionsRingConfig.positionFor(index, actionsRingConfig.slots.length) + " · " + actionsRingConfig.labelFor(actionsRingConfig.slots[index])
                                     Accessible.onPressAction: actionsRingConfig.chooseSlot(index)
                                     ToolTip.visible: previewHover.containsMouse
                                     ToolTip.delay: 500
@@ -232,7 +316,7 @@ Item {
                                 }
                                 Column {
                                     anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                                    Text { text: (s["ring.position"] || "Position") + " " + (actionsRingConfig.selectedSlot + 1) + " · " + actionsRingConfig.directions[actionsRingConfig.selectedSlot]; color: theme.textPrimary; font { family: uiState.fontFamily; pixelSize: 14; bold: true } }
+                                    Text { text: actionsRingConfig.positionFor(actionsRingConfig.selectedSlot, actionsRingConfig.slots.length); color: theme.textPrimary; font { family: uiState.fontFamily; pixelSize: 14; bold: true } }
                                     Text { text: s["ring.choose_action"] || "Choose what happens here"; color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 11 } }
                                 }
                             }
@@ -244,6 +328,22 @@ Item {
                                 currentIndex: actionsRingConfig.actionIndexForId(actionsRingConfig.isFolder(actionsRingConfig.selectedValue) ? "__folder__" : actionsRingConfig.selectedValue, true)
                                 displayText: actionsRingConfig.isFolder(actionsRingConfig.selectedValue) ? (s["ring.folder_prefix"] || "Folder: ") + actionsRingConfig.selectedValue.label : actionsRingConfig.labelFor(actionsRingConfig.selectedValue)
                                 onActivated: function(idx) { actionsRingConfig.selectAction(idx) }
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.WordWrap
+                                visible: typeof actionsRingConfig.selectedValue === "string"
+                                         && (actionsRingConfig.selectedValue.indexOf("teams_") === 0
+                                             || actionsRingConfig.selectedValue.indexOf("excel_") === 0
+                                             || actionsRingConfig.selectedValue.indexOf("outlook_") === 0
+                                             || actionsRingConfig.selectedValue.indexOf("zoom_") === 0
+                                             || actionsRingConfig.selectedValue === "browser_reopen_tab")
+                                text: s["ring.app_shortcut_hint"] || "This shortcut acts in the corresponding app when it is in focus."
+                                color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 11 }
+                            }
+                            PulseButton {
+                                visible: typeof actionsRingConfig.selectedValue === "string" && actionsRingConfig.selectedValue.indexOf("smart:") === 0
+                                text: s["smart.edit"] || "Edit sequence"
+                                onClicked: smartActionDialog.edit(actionsRingConfig.selectedValue, actionsRingConfig.selectedSlot, -1)
                             }
                             Text {
                                 width: parent.width; wrapMode: Text.WordWrap
@@ -279,14 +379,14 @@ Item {
                                         onTextEdited: { folderEditor.editedSlot = actionsRingConfig.selectedSlot; folderEditor.editedName = text }
                                         onEditingFinished: folderEditor.commitName()
                                     }
-                                    Text { width: parent.width; wrapMode: Text.WordWrap; text: s["ring.folder_contents"] || "Choose the four actions inside this folder."; color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 11 } }
+                                    Text { width: parent.width; wrapMode: Text.WordWrap; text: (s["ring.folder_contents_many"] || "Choose up to nine actions inside this folder.") + "  " + (actionsRingConfig.isFolder(actionsRingConfig.selectedValue) ? actionsRingConfig.selectedValue.children.length : 0) + " / 9"; color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 11 } }
                                     Repeater {
-                                        model: 4
+                                        model: actionsRingConfig.isFolder(actionsRingConfig.selectedValue) ? actionsRingConfig.selectedValue.children.length : 0
                                         RowLayout {
                                             id: childRow
                                             required property int index
                                             width: folderEditor.width; spacing: 8
-                                            Text { Layout.preferredWidth: 60; text: actionsRingConfig.directions[childRow.index]; color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 11 } }
+                                            Text { Layout.preferredWidth: 65; text: actionsRingConfig.directionFor(childRow.index, actionsRingConfig.isFolder(actionsRingConfig.selectedValue) ? actionsRingConfig.selectedValue.children.length : 0) || "#" + (childRow.index + 1); elide: Text.ElideRight; color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 11 } }
                                             PulseComboBox {
                                                 Layout.fillWidth: true
                                                 model: actionsRingConfig.leafActions; textRole: "label"; delegate: ringActionComboDelegate
@@ -299,13 +399,55 @@ Item {
                                                         actionsRingConfig.pendingCustomSlot = actionsRingConfig.selectedSlot
                                                         actionsRingConfig.pendingCustomChild = childRow.index
                                                         ringKeyCaptureDialog.open("", "")
+                                                    } else if (aid === "__smart__") {
+                                                        smartActionDialog.edit("", actionsRingConfig.selectedSlot, childRow.index)
                                                     } else actionsRingConfig.rebuildChild(actionsRingConfig.selectedSlot, childRow.index, aid)
                                                 }
                                             }
+                                            ToolButton {
+                                                visible: actionsRingConfig.isFolder(actionsRingConfig.selectedValue)
+                                                         && typeof actionsRingConfig.selectedValue.children[childRow.index] === "string"
+                                                         && actionsRingConfig.selectedValue.children[childRow.index].indexOf("smart:") === 0
+                                                text: "✎"
+                                                Accessible.name: s["smart.edit"] || "Edit sequence"
+                                                onClicked: smartActionDialog.edit(actionsRingConfig.selectedValue.children[childRow.index], actionsRingConfig.selectedSlot, childRow.index)
+                                            }
+                                            ToolButton {
+                                                objectName: "ringRemoveChild_" + childRow.index
+                                                visible: actionsRingConfig.isFolder(actionsRingConfig.selectedValue) && actionsRingConfig.selectedValue.children.length > 4
+                                                text: "−"
+                                                Accessible.name: (s["ring.remove_position"] || "Remove selected") + " " + (childRow.index + 1)
+                                                onClicked: actionsRingConfig.requestRemoval("child", childRow.index)
+                                            }
                                         }
+                                    }
+                                    PulseButton {
+                                        objectName: "ringAddChild"
+                                        text: "+ " + (s["ring.add_folder_action"] || "Add to folder")
+                                        enabled: actionsRingConfig.isFolder(actionsRingConfig.selectedValue) && actionsRingConfig.selectedValue.children.length < 9
+                                        onClicked: actionsRingConfig.addChild()
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            Item { width: 1; height: 20 }
+            Column {
+                width: parent.width - 72; anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
+                Text { text: s["ring.size_title"] || "Menu size"; color: theme.textPrimary; font { family: uiState.fontFamily; pixelSize: 16; bold: true } }
+                Text { width: parent.width; wrapMode: Text.WordWrap; text: s["ring.size_help"] || "Choose the size of the floating menu on screen."; color: theme.textSecondary; font { family: uiState.fontFamily; pixelSize: 12 } }
+                Row {
+                    spacing: 6
+                    Repeater {
+                        model: [{key:"small", label:s["ring.size_small"] || "Small"},
+                                {key:"medium", label:s["ring.size_medium"] || "Medium"},
+                                {key:"large", label:s["ring.size_large"] || "Large"}]
+                        SettingsTab {
+                            required property var modelData
+                            label: modelData.label; icon: "circle"; selected: backend.actionsRingSize === modelData.key
+                            onActivated: backend.setActionsRingSize(modelData.key)
                         }
                     }
                 }
@@ -336,8 +478,35 @@ Item {
                     Timer { id: holdDelaySave; interval: 250; onTriggered: backend.setActionsRingHoldMs(Math.round(holdDelaySlider.value)) }
                 }
             }
-            Item { width: 1; height: 32 }
+            Item { width: 1; height: 108 }
         }
+    }
+    SmartActionDialog {
+        id: smartActionDialog
+        onActionSaved: function(actionId, slot, child) {
+            if (child >= 0) actionsRingConfig.rebuildChild(slot, child, actionId)
+            else actionsRingConfig.rebuildSlots(slot, actionId)
+        }
+    }
+    Dialog {
+        id: removeDialog
+        objectName: "ringRemoveConfirm"
+        parent: Overlay.overlay
+        modal: true; focus: true
+        anchors.centerIn: parent
+        width: Math.min(440, parent.width - 32)
+        title: s["ring.remove_confirm_title"] || "Remove this bubble?"
+        contentItem: Text {
+            text: s["ring.remove_confirm_desc"] || "Its action or folder will be removed from this menu."
+            color: theme.textPrimary; wrapMode: Text.WordWrap
+            font { family: uiState.fontFamily; pixelSize: 13 }
+        }
+        footer: DialogButtonBox {
+            PulseButton { text: s["mouse.cancel"] || "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            PulseButton { primary: true; text: s["ring.remove"] || "Remove"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+        }
+        onAccepted: actionsRingConfig.performRemoval()
+        onRejected: actionsRingConfig.pendingRemoval = ""
     }
     KeyCaptureDialog {
         id: ringKeyCaptureDialog

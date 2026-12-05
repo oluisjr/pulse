@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Effects
 import "Theme.js" as Theme
 
 ApplicationWindow {
@@ -82,14 +83,13 @@ ApplicationWindow {
         }
     }
 
-    ColumnLayout {
+    Item {
         anchors.fill: parent
-        spacing: 0
 
         StackLayout {
             id: contentStack
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            objectName: "pulseContentStack"
+            anchors.fill: parent
             currentIndex: root.currentPage
             MousePage { id: mousePageView }
             Loader { active: root.currentPage === 1 || item; source: "ScrollPage.qml" }
@@ -98,14 +98,67 @@ ApplicationWindow {
         }
 
         Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 82
+            id: dockLayer
+            objectName: "pulseDockLayer"
+            anchors.fill: parent
+            // The software renderer cannot render shader effects. The same
+            // floating translucent bar remains usable as a lightweight fallback.
+            readonly property bool blurAvailable: GraphicsInfo.api !== GraphicsInfo.Software
+                                                  && GraphicsInfo.api !== GraphicsInfo.Unknown
             Rectangle {
-                anchors.centerIn: parent
+                id: dockSurface
+                objectName: "pulseFloatingDock"
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 10
                 width: Math.min(parent.width - 32, dockRow.implicitWidth + 28)
                 height: 62
                 radius: 24
-                color: root.darkMode ? Qt.rgba(0.13, 0.19, 0.25, 0.90) : Qt.rgba(0.91, 0.95, 0.98, 0.94)
+                color: "transparent"
+
+                Loader {
+                    anchors.fill: parent
+                    active: dockLayer.blurAvailable
+                    sourceComponent: Item {
+                        ShaderEffectSource {
+                            id: dockBackdrop
+                            sourceItem: contentStack
+                            sourceRect: Qt.rect(dockSurface.x, dockSurface.y, dockSurface.width, dockSurface.height)
+                            textureSize: Qt.size(Math.max(1, Math.round(width / 2)), Math.max(1, Math.round(height / 2)))
+                            anchors.fill: parent
+                            live: true
+                            hideSource: false
+                            visible: false
+                        }
+                        Rectangle {
+                            id: dockMask
+                            anchors.fill: parent
+                            radius: dockSurface.radius
+                            color: "white"
+                            layer.enabled: true
+                            visible: false
+                        }
+                        MultiEffect {
+                            objectName: "pulseDockBlur"
+                            anchors.fill: parent
+                            source: dockBackdrop
+                            blurEnabled: true
+                            blurMax: 24
+                            blur: 0.8
+                            autoPaddingEnabled: false
+                            maskEnabled: true
+                            maskSource: dockMask
+                            maskSpreadAtMin: 0.1
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    color: root.darkMode
+                           ? Qt.rgba(0.10, 0.16, 0.21, dockLayer.blurAvailable ? 0.48 : 0.78)
+                           : Qt.rgba(0.91, 0.95, 0.98, dockLayer.blurAvailable ? 0.52 : 0.78)
+                }
                 border.width: 1
                 border.color: root.darkMode ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.9)
                 Rectangle {

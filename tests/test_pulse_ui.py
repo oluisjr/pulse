@@ -54,6 +54,13 @@ def test_profile_panel_and_quick_controls_open():
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
         QTest.qWait(250)
         assert window.title() == 'Pulse'
+        # The dock overlays the entire content area instead of reserving an
+        # opaque footer: scrolling content can pass behind the glass.
+        stack = window.findChild(QObject, 'pulseContentStack')
+        dock = window.findChild(QObject, 'pulseFloatingDock')
+        assert stack and dock
+        assert abs(stack.property('height') - window.contentItem().height()) < 1
+        assert dock.mapToScene(dock.boundingRect().center()).y() < stack.property('height')
         panel = window.findChild(QObject, 'profileSidebar')
         toggle = window.findChild(QObject, 'profileSidebarToggle')
         assert panel and toggle and panel.property('width') > 200
@@ -113,10 +120,52 @@ def test_profile_panel_and_quick_controls_open():
         assert backend.actionsRingSlots[0]['label'] == 'Atalhos'
         assert backend.actionsRingSlots[0]['children'][:2] == ['copy', 'paste']
         with patch('ui.backend.save_config'):
+            for _ in range(4): settings.addSlot()
+            assert len(backend.actionsRingSlots) == 8
+            settings.addSlot()
+            assert len(backend.actionsRingSlots) == 8
+            settings.chooseSlot(0)
+            for _ in range(5): settings.addChild()
+            assert len(backend.actionsRingSlots[0]['children']) == 9
+            settings.rebuildChild(0, 8, 'undo')
+            settings.rebuildChild(0, 1, 'paste')
+            assert backend.actionsRingSlots[0]['children'][8] == 'undo'
+            settings.requestRemoval('child', 8)
+            QTest.qWait(50)
+            confirm = window.findChild(QObject, 'ringRemoveConfirm')
+            assert confirm.property('visible')
+            confirm.reject()
+            assert len(backend.actionsRingSlots[0]['children']) == 9
+            settings.requestRemoval('child', 8)
+            confirm.accept()
+            QTest.qWait(200)
+            assert len(backend.actionsRingSlots[0]['children']) == 8
+            settings.requestRemoval('slot', 7)  # Empty slots are removed directly.
+            assert len(backend.actionsRingSlots) == 7
+            settings.chooseSlot(6)
+            smart_index = next(i for i, action in enumerate(backend.ringTopActions) if action['id'] == '__smart__')
+            settings.selectAction(smart_index)
+            QTest.qWait(50)
+            smart = window.findChild(QObject, 'pulseSmartActionDialog')
+            assert smart.property('visible')
+            smart.findChild(QObject, 'smartActionName').setProperty('text', 'Rotina')
+            smart.addStep()
+            smart.updateType(1, 'delay')
+            smart.updateValue(1, 700)
+            smart.save()
+            QTest.qWait(200)
+            smart_id = backend.actionsRingSlots[6]
+            assert smart_id.startswith('smart:')
+            assert backend.smartActionInfo(smart_id)['steps'] == [
+                {'type': 'action', 'value': 'copy'}, {'type': 'delay', 'value': 700}]
+            smart.edit(smart_id, 6, -1)
+            assert smart.property('visible')
+            smart.close()
+            QTest.qWait(500)
             scope = next(item for item in visual_children(settings) if item.objectName() == 'ringScopePerApp')
             click_item(scope)
             QTest.qWait(50)
-            assert not backend.actionsRingUseGlobal
+            assert not backend.actionsRingUseGlobal, (scope.mapToScene(scope.boundingRect().center()), scope.property('visible'), smart.property('visible'))
             assert window.findChild(QObject, 'ringProfileCombo').property('visible')
 
         # Search by an unaccented Portuguese term filters the action picker.

@@ -1,10 +1,12 @@
-## Pulse 0.5 beta para Windows 11
+## Pulse 0.6 beta para Windows 11
 
-Baixe **Pulse-Setup-0.5.0-beta.exe** para instalar no usuário atual, sem solicitar administrador. Se uma versão anterior estiver aberta, encerre-a pelo ícone na bandeja antes de instalar. Seus perfis e configurações são preservados.
+Baixe **Pulse-Setup-0.6.0-beta.exe** para instalar no usuário atual, sem solicitar administrador. Se uma versão anterior estiver aberta, encerre-a pelo ícone na bandeja antes de instalar. Seus perfis e configurações são preservados.
 
-As configurações gerais agora ficam organizadas por Mouse, Aplicativo e Capturas, com explicações próximas aos controles. A busca por ações ajuda a encontrar funções pelo nome ou categoria ao configurar um botão. O painel de ajustes rápidos mostra quando um controle depende do mouse conectado.
+A navegação inferior flutua sobre a página: o conteúdo passa atrás dela e recebe desfoque de vidro quando a renderização gráfica suporta o efeito. Em renderização por software, o fundo permanece translúcido.
 
-Na página Menu radial, selecione uma das quatro posições na prévia para escolher sua ação ou editar uma pasta. O menu continua podendo ser compartilhado entre aplicativos ou configurado por perfil.
+O Menu radial permite de quatro a oito esferas, pastas com até nove ações e três tamanhos de visualização. A quantidade de posições pode ser alterada; as posições são redistribuídas e a exclusão de uma esfera preenchida pede confirmação.
+
+Crie ações inteligentes locais com até 16 etapas: ações, atalhos, esperas, sites, aplicativos e texto. Elas podem ser reutilizadas em diferentes perfis. Há atalhos prontos para Teams, Zoom, Excel, Outlook e navegador; o aplicativo correspondente deve estar em foco. O Pulse não instala nem importa plugins proprietários do Options+.
 
 O instalador é compilado no Windows e testado automaticamente; os comportamentos com o mouse físico, outros aplicativos e a política corporativa ainda precisam ser verificados no notebook. O 3D online continua experimental e depende do Sketchfab; se não carregar, use 2D ou abra o modelo no navegador.
 

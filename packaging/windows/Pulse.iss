@@ -1,4 +1,4 @@
-#define PulseVersion "0.5.0-beta"
+#define PulseVersion "0.6.0-beta"
 
 [Setup]
 AppId={{F3B7D47C-5915-4EB3-A589-B8E94AD3B5BC}
@@ -12,7 +12,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\..\dist
-OutputBaseFilename=Pulse-Setup-0.5.0-beta
+OutputBaseFilename=Pulse-Setup-0.6.0-beta
 SetupIconFile=..\..\images\logo.ico
 UninstallDisplayIcon={app}\Pulse.exe
 Compression=lzma2/fast

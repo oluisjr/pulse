@@ -84,6 +84,23 @@ def test_slot_normalization_pads_and_sanitizes_malformed_folders():
     assert result[1:] == ["none", "none", "none"]
 
 
+def test_eight_root_slots_and_nine_folder_actions_are_preserved():
+    children = [f"custom:ctrl+{i}" for i in range(1, 10)]
+    folder = {"type": "folder", "label": "Trabalho", "children": children}
+    original = ["copy", "paste", "undo", "none", "play_pause", "win_d", "task_view", folder]
+    result = normalize_ring_slots(original)
+    assert len(result) == 8
+    assert result[7]["children"] == children
+    assert original[7]["children"] == children
+    show, hide, execute = Mock(), Mock(), Mock()
+    controller = ActionsRingController(result, 200, execute, Mock(), show, hide)
+    controller.on_click()
+    controller.on_toggle_select(7)
+    assert len(show.call_args.args[0]) == 9
+    controller.on_toggle_select(8)
+    execute.assert_called_once_with("custom:ctrl+9")
+
+
 def test_global_click_outside_dismisses_inside_does_not():
     from ui.backend import Backend
     overlay = SimpleNamespace(contains_global=Mock(return_value=False))

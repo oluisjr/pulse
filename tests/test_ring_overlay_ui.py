@@ -50,6 +50,18 @@ def test_glass_ring_pop_folder_back_and_select():
         assert executed == ['screenshot_region_clip']
         QTest.qWait(180)
         assert not overlay.isVisible()
+        # Dense folders still show and select all nine distinct bubbles.
+        hits = []
+        overlay.action_selected.connect(hits.append)
+        nine = [{'id':'copy', 'label':'Copy ' + str(i), 'folder':False} for i in range(9)]
+        overlay.show_ring(400, 350, nine, ring_diameter=380, interactive=True)
+        QTest.qWait(270)
+        assert len(overlay._items) == 9
+        positions = [overlay._content_position(i, 9).toPoint() for i in range(9)]
+        assert len({(p.x(), p.y()) for p in positions}) == 9
+        QTest.mouseClick(overlay, Qt.LeftButton, Qt.NoModifier, positions[8])
+        assert hits == [8]
+        overlay.hide_ring()
     ''')
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software')
     result = subprocess.run([sys.executable, '-c', script], env=env,

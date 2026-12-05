@@ -1102,7 +1102,8 @@ def _run_packaged_self_test(report_path):
     import json
 
     report = {"webengine_import": _WEB_ENGINE_AVAILABLE, "webengine_qml": False,
-              "ring_overlay": False}
+              "ring_overlay": False, "glass_qml": False, "settings_qml": False,
+              "errors": []}
     app = None
     try:
         if _WEB_ENGINE_AVAILABLE:
@@ -1115,10 +1116,26 @@ def _run_packaged_self_test(report_path):
             )
             view = component.create()
             report["webengine_qml"] = view is not None
-            report["errors"] = [error.toString() for error in component.errors()]
+            report["errors"].extend(error.toString() for error in component.errors())
             if view is not None:
                 view.deleteLater()
             app.processEvents()
+            glass = QQmlComponent(engine)
+            glass.setData(b'import QtQuick\nimport QtQuick.Effects\nMultiEffect { width: 32; height: 32; blurEnabled: true }',
+                          QUrl("file:///pulse-glass-self-test.qml"))
+            glass_item = glass.create()
+            report["glass_qml"] = glass_item is not None
+            report["errors"].extend(error.toString() for error in glass.errors())
+            if glass_item is not None:
+                glass_item.deleteLater()
+            components_ok = True
+            for filename in ("Main.qml", "ScrollPage.qml", "ActionsRingConfig.qml", "SmartActionDialog.qml"):
+                url = QUrl.fromLocalFile(os.path.join(ROOT, "ui", "qml", filename))
+                candidate = QQmlComponent(engine, url)
+                if candidate.isError() or candidate.status() != QQmlComponent.Status.Ready:
+                    components_ok = False
+                    report["errors"].extend(error.toString() for error in candidate.errors())
+            report["settings_qml"] = components_ok
             from ui.actions_ring_overlay import ActionsRingOverlay
             ring = ActionsRingOverlay()
             ring.show_ring(250, 250, [{"id": "copy", "label": "Copiar"}], interactive=True)
@@ -1126,10 +1143,10 @@ def _run_packaged_self_test(report_path):
             report["ring_overlay"] = ring.isVisible()
             ring.hide()
     except Exception as exc:
-        report["errors"] = [str(exc)]
+        report["errors"].append(str(exc))
     with open(report_path, "w", encoding="utf-8") as output:
         json.dump(report, output, ensure_ascii=False)
-    return 0 if report["webengine_import"] and report["webengine_qml"] and report["ring_overlay"] else 1
+    return 0 if all(report[key] for key in ("webengine_import", "webengine_qml", "ring_overlay", "glass_qml", "settings_qml")) else 1
 
 
 def main():

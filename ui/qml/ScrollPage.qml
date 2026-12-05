@@ -1339,7 +1339,7 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 24 }
+            Item { width: 1; height: 108 }
         }
     }
 

@@ -310,6 +310,8 @@ DEFAULT_CONFIG = {
         "update_check_state": {},
         "force_sensitivity": None,
         "actions_ring_hold_ms": 250,
+        "actions_ring_size": "medium",
+        "smart_actions": [],
         "actions_ring_hover_haptic": True,
         "actions_ring_use_global": True,
         "actions_ring_slots": _default_actions_ring_slots(),

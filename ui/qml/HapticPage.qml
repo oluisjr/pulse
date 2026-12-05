@@ -876,7 +876,7 @@ Item {
                 }
             }
 
-            Item { width: 1; height: 32 }
+            Item { width: 1; height: 108 }
         }
     }
 }

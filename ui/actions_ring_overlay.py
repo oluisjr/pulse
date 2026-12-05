@@ -8,9 +8,9 @@ from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen,
     QLinearGradient, QRadialGradient, QRegion,
 )
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 
-from core.actions_ring import DEAD_ZONE_RADIUS, angle_to_sector
+from core.actions_ring import DEAD_ZONE_RADIUS, MAX_FOLDER_SLOTS, angle_to_sector
 from core.key_simulator import custom_action_label
 
 # ── short-label mapping ────────────────────────────────────────────
@@ -82,6 +82,10 @@ _PT_LABELS = {
     "none": "Sem ação", "cycle_dpi": "Alterar DPI", "toggle_smart_shift": "SmartShift",
     "volume_up": "Aumentar volume", "volume_down": "Diminuir volume",
     "volume_mute": "Silenciar", "next_track": "Próxima faixa", "prev_track": "Faixa anterior",
+    "browser_reopen_tab": "Reabrir aba", "teams_toggle_mic": "Teams · microfone",
+    "teams_toggle_video": "Teams · câmera", "teams_raise_hand": "Teams · mão", "excel_toggle_filter": "Excel · filtro",
+    "outlook_new_message": "Outlook · novo", "outlook_reply": "Outlook · responder", "outlook_reply_all": "Outlook · todos",
+    "zoom_toggle_mic": "Zoom · microfone", "zoom_toggle_video": "Zoom · câmera",
 }
 
 
@@ -106,7 +110,7 @@ def _ease_out_back(value: float) -> float:
 
 
 class ActionsRingOverlay(QWidget):
-    """Four floating glass-like actions, with an optional parent menu."""
+    """Floating glass-like actions, with an optional parent menu."""
 
     action_selected = Signal(int)
     cancelled = Signal()
@@ -151,9 +155,9 @@ class ActionsRingOverlay(QWidget):
         import time
         self._items = [dict(item) if isinstance(item, dict)
                        else {"label": str(item), "id": "", "folder": False}
-                       for item in slot_labels[:4]]
+                       for item in slot_labels[:MAX_FOLDER_SLOTS]]
         self._slot_labels = [str(item.get("label", "")) for item in self._items]
-        self._ring_diameter = max(200, min(int(ring_diameter), 360))
+        self._ring_diameter = max(200, min(int(ring_diameter), 460))
         self._interactive = bool(interactive)
         self._has_parent = bool(has_parent)
         self._rawxy_offset = None if interactive else (0, 0)
@@ -162,14 +166,17 @@ class ActionsRingOverlay(QWidget):
         self._appear_progress = 0.0
         self._dismiss_progress = -1.0
         self._start_time = time.monotonic()
-        size = self._ring_diameter + _MARGIN * 2
-        half = size // 2
-        wx, wy = int(center_x) - half, int(center_y) - half
         screen = QApplication.screenAt(QPoint(int(center_x), int(center_y)))
         if screen is None:
             screen = QApplication.primaryScreen()
         if screen is not None:
             area = screen.availableGeometry()
+            # Keep the whole ring reachable on small/high-DPI displays.
+            self._ring_diameter = min(self._ring_diameter, max(100, min(area.width(), area.height()) - _MARGIN * 2))
+        size = self._ring_diameter + _MARGIN * 2
+        half = size // 2
+        wx, wy = int(center_x) - half, int(center_y) - half
+        if screen is not None:
             wx = max(area.left(), min(wx, area.right() - size + 1))
             wy = max(area.top(), min(wy, area.bottom() - size + 1))
         self.setFixedSize(size, size)
@@ -188,6 +195,7 @@ class ActionsRingOverlay(QWidget):
 
     def hide_ring(self) -> None:
         import time
+        QToolTip.hideText()
         if not self.isVisible():
             self.fully_hidden.emit()
             return
@@ -321,12 +329,21 @@ class ActionsRingOverlay(QWidget):
             painter.setPen(QPen(QColor(255, 255, 255, 75), 1.1))
             painter.drawArc(QRectF(pos.x()-radius+3, pos.y()-radius+3,
                                    2*radius-6, 2*radius-6), 28*16, 124*16)
-            self._draw_icon(painter, QPointF(pos.x(), pos.y() - 12), str(item.get("id", "")), bool(item.get("folder")))
-            painter.setFont(self._label_font)
-            painter.setPen(QColor(239, 249, 250, 245))
-            label_rect = QRectF(pos.x()-radius+5, pos.y()+5, radius*2-10, radius-8)
-            painter.drawText(label_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
-                             str(item.get("label", "")))
+            compact = len(self._items) > 6 and active < 0.2
+            self._draw_icon(painter, QPointF(pos.x(), pos.y() if compact else pos.y() - 10), str(item.get("id", "")), bool(item.get("folder")))
+            if not compact and radius >= 28:
+                font = QFont(self._label_font)
+                font.setPixelSize(10 if radius < 42 else 11)
+                painter.setFont(font)
+                painter.setPen(QColor(239, 249, 250, 245))
+                label_rect = QRectF(pos.x()-radius+5, pos.y()+5, radius*2-10, max(0, radius-9))
+                painter.save()
+                clip = QPainterPath()
+                clip.addEllipse(pos, radius - 2, radius - 2)
+                painter.setClipPath(clip)
+                painter.drawText(label_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
+                                 str(item.get("label", "")))
+                painter.restore()
             if item.get("folder"):
                 painter.setPen(QPen(QColor(115, 255, 197, 230), 1.7))
                 x, y = pos.x()+radius*0.58, pos.y()-radius*0.58
@@ -365,6 +382,62 @@ class ActionsRingOverlay(QWidget):
             path.lineTo(-12, 9); path.lineTo(12, 9); path.lineTo(12, -4)
             path.lineTo(0, -4); path.lineTo(-3, -8); path.lineTo(-12, -8); path.closeSubpath()
             painter.drawPath(path)
+        elif action_id == "none":
+            painter.drawLine(QPointF(-8, 0), QPointF(8, 0))
+            painter.drawLine(QPointF(0, -8), QPointF(0, 8))
+        elif action_id in ("copy", "cut"):
+            painter.drawRoundedRect(QRectF(-7, -6, 17, 16), 2, 2)
+            painter.drawLine(QPointF(-11, 5), QPointF(-11, -10))
+            painter.drawLine(QPointF(-11, -10), QPointF(4, -10))
+        elif action_id == "paste":
+            painter.drawRoundedRect(QRectF(-10, -8, 20, 19), 2, 2)
+            painter.drawRoundedRect(QRectF(-5, -11, 10, 5), 2, 2)
+            painter.drawLine(QPointF(-5, 0), QPointF(5, 0))
+            painter.drawLine(QPointF(-5, 5), QPointF(3, 5))
+        elif action_id == "undo":
+            path = QPainterPath(QPointF(-9, -3)); path.cubicTo(0, -10, 11, -5, 9, 5); path.lineTo(5, 9)
+            painter.drawPath(path)
+            painter.drawLine(QPointF(-9, -3), QPointF(-5, -9))
+            painter.drawLine(QPointF(-9, -3), QPointF(-3, -1))
+        elif action_id.startswith("custom:"):
+            painter.drawRoundedRect(QRectF(-12, -8, 24, 16), 3, 3)
+            painter.drawLine(QPointF(-7, -3), QPointF(7, -3))
+            painter.drawLine(QPointF(-7, 1), QPointF(7, 1))
+            painter.drawLine(QPointF(-5, 5), QPointF(5, 5))
+        elif action_id.startswith("smart:"):
+            path = QPainterPath(QPointF(2, -11)); path.lineTo(-8, 2); path.lineTo(-1, 2)
+            path.lineTo(-3, 11); path.lineTo(9, -3); path.lineTo(2, -3); path.closeSubpath()
+            painter.drawPath(path)
+        elif action_id in ("teams_toggle_mic", "zoom_toggle_mic"):
+            painter.drawRoundedRect(QRectF(-4, -11, 8, 15), 4, 4)
+            painter.drawArc(QRectF(-8, -6, 16, 14), 180 * 16, 180 * 16)
+            painter.drawLine(QPointF(0, 8), QPointF(0, 11))
+            painter.drawLine(QPointF(-5, 11), QPointF(5, 11))
+        elif action_id in ("teams_toggle_video", "zoom_toggle_video"):
+            painter.drawRoundedRect(QRectF(-11, -7, 15, 14), 2, 2)
+            path = QPainterPath(QPointF(4, -4)); path.lineTo(11, -8); path.lineTo(11, 8); path.lineTo(4, 4)
+            painter.drawPath(path)
+        elif action_id == "teams_raise_hand":
+            path = QPainterPath(QPointF(-7, 9)); path.lineTo(-10, 0); path.lineTo(-6, -2)
+            path.lineTo(-5, -9); path.lineTo(-2, -9); path.lineTo(-2, -2)
+            path.lineTo(0, -11); path.lineTo(3, -10); path.lineTo(3, -2)
+            path.lineTo(6, -8); path.lineTo(9, -6); path.lineTo(8, 4); path.lineTo(4, 10)
+            painter.drawPath(path)
+        elif action_id == "excel_toggle_filter":
+            path = QPainterPath(QPointF(-11, -9)); path.lineTo(11, -9); path.lineTo(3, 0)
+            path.lineTo(3, 9); path.lineTo(-3, 11); path.lineTo(-3, 0); path.closeSubpath()
+            painter.drawPath(path)
+        elif action_id in ("browser_back", "browser_forward", "prev_tab", "next_tab"):
+            sign = -1 if action_id in ("browser_back", "prev_tab") else 1
+            painter.drawLine(QPointF(-10, 0), QPointF(10, 0))
+            painter.drawLine(QPointF(sign * 10, 0), QPointF(sign * 3, -7))
+            painter.drawLine(QPointF(sign * 10, 0), QPointF(sign * 3, 7))
+        elif action_id in ("volume_up", "volume_down", "volume_mute"):
+            path = QPainterPath(QPointF(-11, -4)); path.lineTo(-6, -4); path.lineTo(0, -9)
+            path.lineTo(0, 9); path.lineTo(-6, 4); path.lineTo(-11, 4); path.closeSubpath()
+            painter.drawPath(path)
+            painter.drawLine(QPointF(4, 0), QPointF(12, 0))
+            if action_id == "volume_up": painter.drawLine(QPointF(8, -4), QPointF(8, 4))
         elif action_id in ("task_view", "mission_control", "app_expose"):
             painter.drawRoundedRect(QRectF(-11, -7, 18, 14), 2, 2)
             painter.drawLine(QPointF(-6, -11), QPointF(11, -11))
@@ -394,6 +467,11 @@ class ActionsRingOverlay(QWidget):
         if sector != self._target_sector:
             self._target_sector = sector
             self.sector_changed.emit(sector)
+            if self._interactive and len(self._items) > 6:
+                if 0 <= sector < len(self._items):
+                    QToolTip.showText(QCursor.pos() + QPoint(18, 18), str(self._items[sector].get("label", "")), self)
+                else:
+                    QToolTip.hideText()
         repaint = False
         was_appearing = self._appear_progress < 1.0
         if was_appearing:

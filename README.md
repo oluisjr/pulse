@@ -1,18 +1,22 @@
 # Pulse
 
-[**Baixar Pulse para Windows 11**](https://github.com/oluisjr/pulse/releases/tag/v0.5.0-beta) · [Instruções](LEIA-ME-PULSE.txt) · [Créditos](THIRD-PARTY-NOTICES.md)
+[**Baixar Pulse para Windows 11**](https://github.com/oluisjr/pulse/releases/tag/v0.6.0-beta) · [Instruções](LEIA-ME-PULSE.txt) · [Créditos](THIRD-PARTY-NOTICES.md)
 
 Pulse é um aplicativo local para configurar o Logitech MX Master 3S, com perfis por aplicativo, atalhos e configurações de DPI e SmartShift. O instalador é para o usuário atual e não solicita privilégios de administrador.
 
 ## Instalar
 
-Na página da versão beta, baixe **Pulse-Setup-0.5.0-beta.exe**, abra o instalador e siga as instruções. Por padrão, ele instala em `%LOCALAPPDATA%\Programs\Pulse` e cria um atalho no menu Iniciar. Com o mouse pareado por Bluetooth, abra o Pulse e configure os controles. O ícone na bandeja oferece configurações rápidas e a opção de encerrar.
+Na página da versão beta, baixe **Pulse-Setup-0.6.0-beta.exe**, abra o instalador e siga as instruções. Por padrão, ele instala em `%LOCALAPPDATA%\Programs\Pulse` e cria um atalho no menu Iniciar. Com o mouse pareado por Bluetooth, abra o Pulse e configure os controles. O ícone na bandeja oferece configurações rápidas e a opção de encerrar.
 
 O programa é experimental e ainda precisa ser validado com o dispositivo físico e na rede corporativa. O visualizador 3D usa o Sketchfab e depende de conexão e das permissões da rede; use **Usar 2D** se ele não carregar. Em **Calibrar**, escolha um controle e clique nele no modelo para habilitar sua seleção direta.
 
 Em **Geral**, escolha entre as seções Mouse, Aplicativo e Capturas. Ao selecionar um botão do mouse, use a busca para encontrar ações pelo nome ou categoria.
 
-Ao atribuir **Menu radial** a um botão, um toque abre as ações; clique fora para fechá-lo. Na página **Menu radial**, selecione uma posição na prévia para escolher uma ação ou uma pasta com quatro ações editáveis, inclusive por perfil. A pasta de captura oferece região, janela ativa e tela inteira; a captura acontece depois que o menu desaparece.
+Ao atribuir **Menu radial** a um botão, um toque abre as ações; clique fora para fechá-lo. Na página **Menu radial**, personalize de quatro a oito esferas e adicione pastas com até nove ações, inclusive por perfil. Alterar a quantidade redistribui as posições; antes de remover uma posição preenchida, o Pulse pede confirmação. A pasta de captura oferece região, janela ativa e tela inteira; a captura acontece depois que o menu desaparece.
+
+Em uma esfera ou pasta, escolha **Criar ação inteligente** para combinar até 16 etapas: ações, atalhos, esperas, abrir sites ou aplicativos e digitar texto. Essas sequências são locais e podem ser reutilizadas entre perfis. Há atalhos prontos para Teams, Zoom, Excel, Outlook e navegador; o aplicativo correspondente precisa estar em foco. Plugins proprietários do Options+ não são instalados ou importados pelo Pulse.
+
+A navegação inferior flutua sobre o conteúdo, com desfoque de vidro quando a renderização gráfica oferece suporte; em renderização por software, uma camada translúcida mantém os controles legíveis.
 
 O Windows pode bloquear aplicativos não assinados e as regras da empresa podem restringir conexões ou instalações. O Pulse não solicita elevação e não contorna essas políticas. Aplicativos elevados podem não receber comandos do Pulse. O hook de mouse do Windows é global: alguns mapeamentos podem afetar outros mouses ou o touchpad.
 

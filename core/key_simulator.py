@@ -498,6 +498,56 @@ if sys.platform == "win32":
             "keys": [VK_CONTROL, VK_T],
             "category": "Browser",
         },
+        "browser_reopen_tab": {
+            "label": "Browser: Reopen closed tab (Ctrl+Shift+T)",
+            "keys": [VK_CONTROL, VK_SHIFT, VK_T],
+            "category": "Browser",
+        },
+        "teams_toggle_mic": {
+            "label": "Teams: Toggle microphone (Ctrl+Shift+M)",
+            "keys": [VK_CONTROL, VK_SHIFT, 0x4D],
+            "category": "Teams",
+        },
+        "teams_toggle_video": {
+            "label": "Teams: Toggle camera (Ctrl+Shift+O)",
+            "keys": [VK_CONTROL, VK_SHIFT, 0x4F],
+            "category": "Teams",
+        },
+        "teams_raise_hand": {
+            "label": "Teams: Raise or lower hand (Ctrl+Shift+K)",
+            "keys": [VK_CONTROL, VK_SHIFT, 0x4B],
+            "category": "Teams",
+        },
+        "excel_toggle_filter": {
+            "label": "Excel: Toggle filter (Ctrl+Shift+L)",
+            "keys": [VK_CONTROL, VK_SHIFT, 0x4C],
+            "category": "Excel",
+        },
+        "outlook_new_message": {
+            "label": "Outlook: New message in Mail (Ctrl+N)",
+            "keys": [VK_CONTROL, VK_N],
+            "category": "Outlook",
+        },
+        "outlook_reply": {
+            "label": "Outlook: Reply (Ctrl+R)",
+            "keys": [VK_CONTROL, 0x52],
+            "category": "Outlook",
+        },
+        "outlook_reply_all": {
+            "label": "Outlook: Reply all (Ctrl+Shift+R)",
+            "keys": [VK_CONTROL, VK_SHIFT, 0x52],
+            "category": "Outlook",
+        },
+        "zoom_toggle_mic": {
+            "label": "Zoom: Toggle microphone (Alt+A)",
+            "keys": [VK_MENU, VK_A],
+            "category": "Zoom",
+        },
+        "zoom_toggle_video": {
+            "label": "Zoom: Toggle camera (Alt+V)",
+            "keys": [VK_MENU, VK_V],
+            "category": "Zoom",
+        },
         "find": {
             "label": "Find (Ctrl+F)",
             "keys": [VK_CONTROL, VK_F],

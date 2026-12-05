@@ -29,6 +29,7 @@ from core.linux_permissions import (
 )
 from core.logi_devices import clamp_dpi
 from core.actions_ring import ActionsRingController
+from core.smart_actions import SmartActionRunner, normalize_steps
 
 HSCROLL_ACTION_COOLDOWN_S = 0.35
 HSCROLL_VOLUME_COOLDOWN_S = 0.06
@@ -127,6 +128,10 @@ class Engine:
         self._ring_sector_cb = None       # UI callback to get current overlay sector
         self._ring_move_cb = None         # UI callback for rawXY deltas → overlay
         self._ring_action_cb = None       # defer action until overlay has vanished
+        self._smart_runner = SmartActionRunner(
+            lambda action: self._dispatch_action(action, "smart_action"),
+            lambda message: self._emit_status(f"Ação inteligente: {message}"),
+        )
         self._lock = threading.Lock()
         self.hook.set_debug_callback(self._emit_debug)
         self.hook.set_gesture_callback(self._emit_gesture_event)
@@ -1067,7 +1072,20 @@ class Engine:
 
     def _dispatch_action(self, action_id, source_key=""):
         """Route an action to the appropriate engine handler or system executor."""
-        if action_id == "activate_actions_ring":
+        if action_id.startswith("smart:"):
+            definitions = self.cfg.get("settings", {}).get("smart_actions", [])
+            definition = next((item for item in definitions
+                               if isinstance(item, dict) and item.get("id") == action_id), None)
+            if definition is None:
+                self._emit_status("Ação inteligente não encontrada.")
+                return
+            try:
+                steps = normalize_steps(definition.get("steps"), ACTIONS)
+            except ValueError as exc:
+                self._emit_status(f"Ação inteligente: {exc}")
+                return
+            self._smart_runner.start(steps)
+        elif action_id == "activate_actions_ring":
             return
         elif action_id == "toggle_smart_shift":
             self._toggle_smart_shift(source_key)
@@ -1618,6 +1636,8 @@ class Engine:
 
     def set_enabled(self, enabled):
         self._enabled = bool(enabled)
+        if not self._enabled:
+            self._smart_runner.cancel()
 
     def set_ui_passthrough(self, enabled):
         if hasattr(self.hook, "set_ui_passthrough"):
@@ -1654,6 +1674,7 @@ class Engine:
         self._smart_shift_read_cb = cb
 
     def stop(self):
+        self._smart_runner.cancel()
         if self._ring:
             self._ring.shutdown()
             self._ring = None

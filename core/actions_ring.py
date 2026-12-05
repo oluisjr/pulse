@@ -5,6 +5,9 @@ import threading
 from copy import deepcopy
 
 DEAD_ZONE_RADIUS = 30
+MIN_RING_SLOTS = 4
+MAX_RING_SLOTS = 8
+MAX_FOLDER_SLOTS = 9
 
 
 def folder_children(slot):
@@ -14,7 +17,7 @@ def folder_children(slot):
     children = slot.get("children")
     if not isinstance(children, list) or not children:
         return None
-    return children[:4]
+    return children[:MAX_FOLDER_SLOTS]
 
 
 def normalize_ring_slots(slots, depth=0):
@@ -22,7 +25,8 @@ def normalize_ring_slots(slots, depth=0):
     if not isinstance(slots, (list, tuple)):
         slots = []
     result = []
-    for slot in list(slots)[:4]:
+    limit = MAX_RING_SLOTS if depth == 0 else MAX_FOLDER_SLOTS
+    for slot in list(slots)[:limit]:
         if isinstance(slot, str):
             result.append(slot[:256] or "none")
         elif isinstance(slot, dict) and slot.get("type") == "folder" and depth < 4:
@@ -31,7 +35,7 @@ def normalize_ring_slots(slots, depth=0):
                            "children": normalize_ring_slots(slot.get("children"), depth + 1)})
         else:
             result.append("none")
-    while len(result) < 4:
+    while len(result) < MIN_RING_SLOTS:
         result.append("none")
     return result
 

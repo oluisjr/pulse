@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import urllib.error
+import uuid
 import webbrowser
 from pathlib import Path
 
@@ -74,6 +75,7 @@ from core.update_installer import (
     write_windows_update_plan,
 )
 from core.version import APP_VERSION
+from core.smart_actions import normalize_steps
 from ui.screenshot_common import screenshot_file_path, screenshot_file_paths, screenshots_dir
 
 
@@ -245,6 +247,7 @@ class Backend(QObject):
     gestureRecordsChanged = Signal()
     deviceInfoChanged = Signal()
     deviceLayoutChanged = Signal()
+    ringActionsChanged = Signal()
     hapticChanged = Signal()
     forceSensingChanged = Signal()
     knownAppsChanged = Signal()
@@ -399,6 +402,7 @@ class Backend(QObject):
         self.activeProfileChanged.connect(self._invalidate_profiles_cache)
         self.knownAppsChanged.connect(self._invalidate_known_apps_cache)
         self.deviceLayoutChanged.connect(self._invalidate_device_dependent_caches)
+        self.deviceLayoutChanged.connect(self.ringActionsChanged.emit)
 
         # Wire engine callbacks
         if engine:
@@ -590,14 +594,105 @@ class Backend(QObject):
                         "category": "Custom"})
         return result
 
-    @Property(list, notify=deviceLayoutChanged)
+    @Property(list, notify=ringActionsChanged)
     def ringLeafActions(self):
-        return [action for action in self.allActions if action["id"] != "activate_actions_ring"]
+        actions = [{"id": "__smart__", "label": "New smart action…", "category": "Smart Actions"}]
+        for item in self.smartActions:
+            actions.append({"id": item["id"], "label": item["name"], "category": "Smart Actions"})
+        actions.extend(action for action in self.allActions if action["id"] != "activate_actions_ring")
+        return actions
 
-    @Property(list, notify=deviceLayoutChanged)
+    @Property(list, notify=ringActionsChanged)
     def ringTopActions(self):
         return [{"id": "__folder__", "label": "Action folder", "category": "Other"},
                 *self.ringLeafActions]
+
+    @Property(list, notify=ringActionsChanged)
+    def smartActions(self):
+        actions = self._cfg.get("settings", {}).get("smart_actions", [])
+        if not isinstance(actions, list):
+            return []
+        return [item for item in actions if isinstance(item, dict)
+                and isinstance(item.get("id"), str) and item["id"].startswith("smart:")
+                and isinstance(item.get("name"), str)]
+
+    @Slot(str, result="QVariantMap")
+    def smartActionInfo(self, action_id):
+        return next((dict(item) for item in self.smartActions if item["id"] == action_id), {})
+
+    @Slot(str, str, list, result="QVariantMap")
+    def saveSmartAction(self, action_id, name, steps):
+        name = str(name or "").strip()[:48]
+        if not name:
+            return {"ok": False, "error": "Dê um nome à ação inteligente."}
+        try:
+            clean_steps = normalize_steps(steps, ACTIONS)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        items = list(self.smartActions)
+        if action_id:
+            index = next((i for i, item in enumerate(items) if item["id"] == action_id), -1)
+            if index < 0:
+                return {"ok": False, "error": "Ação inteligente não encontrada."}
+        else:
+            action_id = "smart:" + uuid.uuid4().hex
+            index = len(items)
+        definition = {"id": action_id, "name": name, "steps": clean_steps}
+        if index == len(items):
+            items.append(definition)
+        else:
+            items[index] = definition
+        self._cfg.setdefault("settings", {})["smart_actions"] = items
+        save_config(self._cfg)
+        self.ringActionsChanged.emit()
+        self.mappingsChanged.emit()
+        if self._engine:
+            self._engine.reload_mappings()
+        return {"ok": True, "id": action_id}
+
+    @Slot(str, result=bool)
+    def deleteSmartAction(self, action_id):
+        items = self.smartActions
+        remaining = [item for item in items if item["id"] != action_id]
+        if len(remaining) == len(items):
+            return False
+
+        def clear_reference(slot):
+            if isinstance(slot, str):
+                return "none" if slot == action_id else slot
+            if isinstance(slot, dict) and slot.get("type") == "folder":
+                folder = dict(slot)
+                children = folder.get("children")
+                if isinstance(children, list):
+                    folder["children"] = [clear_reference(child) for child in children]
+                return folder
+            return slot
+
+        settings = self._cfg.setdefault("settings", {})
+        settings["smart_actions"] = remaining
+        if isinstance(settings.get("actions_ring_slots"), list):
+            settings["actions_ring_slots"] = [clear_reference(slot) for slot in settings["actions_ring_slots"]]
+        for profile in self._cfg.get("profiles", {}).values():
+            mappings = profile.get("mappings", {}) if isinstance(profile, dict) else {}
+            for key, value in list(mappings.items()):
+                if key == "actions_ring_slots" and isinstance(value, list):
+                    mappings[key] = [clear_reference(slot) for slot in value]
+                elif value == action_id:
+                    mappings[key] = "none"
+        save_config(self._cfg)
+        self.ringActionsChanged.emit()
+        self.mappingsChanged.emit()
+        if self._engine:
+            self._engine.reload_mappings()
+        return True
+
+    @Slot(result=str)
+    def chooseSmartApp(self):
+        from PySide6.QtWidgets import QFileDialog
+        start = os.environ.get("ProgramFiles", "C:\\Program Files") if sys.platform == "win32" else os.path.expanduser("~")
+        file_filter = "Aplicativos (*.exe *.lnk)" if sys.platform == "win32" else "Aplicativos (*)"
+        path, _ = QFileDialog.getOpenFileName(None, "Escolher aplicativo", start, file_filter)
+        return os.path.normpath(path) if path else ""
 
     @Property(list, constant=True)
     def validKeyNames(self):
@@ -692,6 +787,19 @@ class Backend(QObject):
         self.settingsChanged.emit()
         if self._engine:
             self._engine.reload_mappings()
+
+    @Property(str, notify=settingsChanged)
+    def actionsRingSize(self):
+        size = self._cfg.get("settings", {}).get("actions_ring_size", "medium")
+        return size if size in {"small", "medium", "large"} else "medium"
+
+    @Slot(str)
+    def setActionsRingSize(self, size):
+        if size not in {"small", "medium", "large"} or size == self.actionsRingSize:
+            return
+        self._cfg.setdefault("settings", {})["actions_ring_size"] = size
+        save_config(self._cfg)
+        self.settingsChanged.emit()
 
     @Property(bool, notify=mappingsChanged)
     def actionsRingUseGlobal(self):
@@ -2104,6 +2212,8 @@ class Backend(QObject):
 
     @Slot(str, result=str)
     def actionLabelFor(self, actionId):
+        if actionId.startswith("smart:"):
+            return self.smartActionInfo(actionId).get("name", "Ação inteligente")
         return _action_label(actionId)
 
     @Slot(int, int, str, result=str)
@@ -2340,7 +2450,7 @@ class Backend(QObject):
                     for child in children) else "folder"
                 items.append({"label": label, "id": icon, "folder": True})
             elif isinstance(slot, str):
-                label = _resolve_ring_label(slot, ACTIONS.get(slot, {}).get("label", slot), lang)
+                label = _resolve_ring_label(slot, self.actionLabelFor(slot), lang)
                 items.append({"label": label, "id": slot, "folder": False})
             else:
                 items.append({"label": "—", "id": "none", "folder": False})
@@ -2395,8 +2505,9 @@ class Backend(QObject):
         else:
             pos = QCursor.pos()
         self._ring_generation += 1
-        self._ring_overlay.show_ring(pos.x(), pos.y(), items, interactive=interactive,
-                                     has_parent=has_parent)
+        diameter = {"small": 300, "medium": 380, "large": 460}.get(self.actionsRingSize, 380)
+        self._ring_overlay.show_ring(pos.x(), pos.y(), items, ring_diameter=diameter,
+                                     interactive=interactive, has_parent=has_parent)
         self._ring_visible = True
 
     @Slot()
